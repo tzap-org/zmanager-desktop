@@ -147,7 +147,7 @@ test("release lock captures controlled sibling commits and gate verifies them", 
   assert.ok(reviewedTzapRevision, "release lock must pin the reviewed TZAP commit");
   assert.match(read(".github/workflows/release.yml"), /scripts\/ensure-sibling-repos\.sh --mode release/);
   const siblingPreparation = read("scripts/ensure-sibling-repos.sh");
-  assert.match(siblingPreparation, /if \[\[ "\$mode" == local \]\]; then\s+cargo tree --offline --all-features --target all/);
+  assert.match(siblingPreparation, /if \[\[ "\$mode" == local \]\]; then\s+cargo fetch --manifest-path "\$root\/src-tauri\/Cargo\.toml"\s+cargo tree --offline --all-features --target all/);
   assert.match(siblingPreparation, /else\s+cargo tree --locked --all-features --target all/);
   assert.match(read("scripts/ensure-sibling-repos.sh"), /release-gate\.sh" verify-build/);
   assert.match(read("scripts/ensure-sibling-repos.ps1"), /ensure-sibling-repos\.sh/);
