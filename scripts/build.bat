@@ -48,6 +48,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
+:: build.bat installs the NSIS package. Do not silently add an NSIS copy next
+:: to a Store MSIX, which has separate app state and Explorer registrations.
+echo Checking for an existing Microsoft Store installation...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\assert-windows-nsis-install-target.ps1"
+if errorlevel 1 (
+    echo Error: Remove the Store MSIX before installing the NSIS build.
+    popd
+    exit /b 1
+)
+
 :: Enable Windows long-path support for this process if available.
 :: Build artifacts in deeply-nested Cargo dependency trees can exceed the
 :: legacy 260-char MAX_PATH limit; the OS supports longer paths when the

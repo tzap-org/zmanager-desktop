@@ -28,6 +28,13 @@ Set-Location $repoRoot
 . (Join-Path $PSScriptRoot "windows-install-location.ps1")
 . (Join-Path $PSScriptRoot "windows-package-artifact.ps1")
 
+if ($Install) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "assert-windows-nsis-install-target.ps1")
+    if ($LASTEXITCODE -ne 0) {
+        throw "NSIS installation stopped because a Microsoft Store MSIX is installed."
+    }
+}
+
 # The frontend and Rust compiler both inherit these values. The frontend fixes
 # the visible environment and the native command boundary rejects requests for
 # a different environment after compilation.
