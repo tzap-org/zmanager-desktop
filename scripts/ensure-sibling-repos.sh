@@ -22,17 +22,18 @@ if [[ "$mode" == release ]]; then
 fi
 
 # Local builds use the current sibling manifests and may need to refresh the
-# desktop lockfile. Keep that resolution offline so the local build does not
-# silently select new registry releases. CI snapshots and releases must use
-# their committed lockfiles without rewriting them.
+# desktop lockfile. CI snapshots and releases use committed lockfiles.
 if [[ -f "$root/src-tauri/Cargo.toml" ]]; then
   if [[ "$mode" == local ]]; then
+    cargo fetch --manifest-path "$root/src-tauri/Cargo.toml"
     cargo tree --offline --all-features --target all --depth 0 --manifest-path "$root/src-tauri/Cargo.toml"
   else
     cargo tree --locked --all-features --target all --depth 0 --manifest-path "$root/src-tauri/Cargo.toml"
   fi
   sibling_zmanager="$(dirname "$root")/zmanager"
   if [[ -f "$sibling_zmanager/Cargo.lock" ]]; then
-    node "$root/scripts/check-shared-dependency-locks.mjs" "$sibling_zmanager/Cargo.lock" "$root/src-tauri/Cargo.lock"
+    lock_check_args=()
+    [[ "$mode" == local ]] && lock_check_args+=(--local-heads)
+    node "$root/scripts/check-shared-dependency-locks.mjs" "${lock_check_args[@]}" "$sibling_zmanager/Cargo.lock" "$root/src-tauri/Cargo.lock"
   fi
 fi

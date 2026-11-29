@@ -50,6 +50,18 @@ test("local and CI sibling resolution preserve local heads and freeze one CI sna
   );
 });
 
+test("local sibling builds resolve from branch heads while snapshots keep lockfile checks", () => {
+  const ensure = read("scripts/ensure-sibling-repos.sh");
+  const powershellEnsure = read("scripts/ensure-sibling-repos.ps1");
+  assert.match(ensure, /cargo fetch --manifest-path/);
+  assert.ok(ensure.indexOf("cargo fetch --manifest-path") < ensure.indexOf("cargo tree --offline"));
+  assert.match(ensure, /cargo tree --offline --all-features --target all/);
+  assert.match(ensure, /check-shared-dependency-locks\.mjs/);
+  assert.match(ensure, /lock_check_args\+\=\(--local-heads\)/);
+  assert.match(ensure, /cargo tree --locked --all-features --target all/);
+  assert.match(powershellEnsure, /ensure-sibling-repos\.sh/);
+});
+
 test("release gate checks refreshed clean repositories and release workflows use the committed lock", () => {
   const status = read("scripts/check-sibling-repos.sh");
   assert.match(status, /fetch --prune --no-tags origin/);

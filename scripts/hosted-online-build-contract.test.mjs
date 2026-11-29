@@ -51,7 +51,9 @@ test("Windows build entry points keep local E2E on staging and production explic
 
   assert.match(batch, /if not defined BUILD_ENV set "BUILD_ENV=staging"/u);
   assert.match(batch, /if not defined PROFILE set "PROFILE=local"/u);
-  assert.match(batch, /set "REPO_ROOT=%~dp0\.\."[\s\S]*?pushd "%REPO_ROOT%"[\s\S]*?call npm install/u);
+  assert.match(batch, /set "ZMANAGER_BUILD_MODE=local"/u);
+  assert.match(batch, /ensure-sibling-repos\.ps1"[\s\S]*?prepare-windows-static-build\.ps1[\s\S]*?-InstallMissing -InstallNodeModules/u);
+  assert.doesNotMatch(batch, /call npm install|call npm run generate:contracts/u);
   assert.match(batch, /-Environment "%BUILD_ENV%" -Profile "%PROFILE%"/u);
   assert.match(staticBuild, /ValidateSet\("local", "online"\)[\s\S]*?Profile = "local"/u);
   assert.match(staticBuild, /--no-default-features --features online-profile/u);

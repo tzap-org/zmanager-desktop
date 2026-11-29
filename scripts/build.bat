@@ -16,6 +16,7 @@ if /I "%BUILD_ENV%"=="online" (
 )
 if not defined BUILD_ENV set "BUILD_ENV=staging"
 if not defined PROFILE set "PROFILE=local"
+set "ZMANAGER_BUILD_MODE=local"
 if /I not "%BUILD_ENV%"=="staging" if /I not "%BUILD_ENV%"=="prod" (
     echo Error: Unsupported build environment "%BUILD_ENV%".
     echo Usage: build.bat [staging^|prod] [local^|online]
@@ -36,6 +37,7 @@ if not "%~3"=="" (
 )
 echo Build profile: %PROFILE%
 echo Hosted account build environment: %BUILD_ENV%
+echo Sibling build mode: %ZMANAGER_BUILD_MODE% (configured branch HEADs)
 
 :: Get the root directory of the repository (parent of the scripts folder)
 set "REPO_ROOT=%~dp0.."
@@ -69,31 +71,23 @@ if not defined CARGO_TARGET_DIR (
 if not exist "%CARGO_TARGET_DIR%" mkdir "%CARGO_TARGET_DIR%"
 echo Cargo target directory: %CARGO_TARGET_DIR%
 
-echo [1/4] Ensuring sibling repositories (tzap, zmanager, localsend-rs)...
+echo [1/3] Ensuring sibling repositories at their current HEADs...
 powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\ensure-sibling-repos.ps1"
 if %ERRORLEVEL% neq 0 (
-    echo Error: Failed to ensure sibling repositories.
+    echo Error: Failed to update or validate sibling repositories.
     popd
     exit /b 1
 )
 
-echo [2/4] Installing frontend dependencies...
-call npm install
+echo [2/3] Preparing Windows build dependencies and installing frontend dependencies...
+powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\prepare-windows-static-build.ps1" -Environment "%BUILD_ENV%" -Profile "%PROFILE%" -InstallMissing -InstallNodeModules
 if %ERRORLEVEL% neq 0 (
-    echo Error: npm install failed.
+    echo Error: Failed to prepare Windows build dependencies.
     popd
     exit /b 1
 )
 
-echo [3/4] Generating native contracts...
-call npm run generate:contracts
-if %ERRORLEVEL% neq 0 (
-    echo Error: Failed to generate native contracts.
-    popd
-    exit /b 1
-)
-
-echo [4/4] Running static Windows build and installation...
+echo [3/3] Running static Windows build and installation...
 powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\build-windows-static.ps1" -Environment "%BUILD_ENV%" -Profile "%PROFILE%" -InstallClang -Install
 if %ERRORLEVEL% neq 0 (
     echo Error: Build or installation failed.
