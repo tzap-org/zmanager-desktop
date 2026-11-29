@@ -57,7 +57,7 @@ test("local sibling builds resolve from branch heads while snapshots keep lockfi
   assert.ok(ensure.indexOf("cargo fetch --manifest-path") < ensure.indexOf("cargo tree --offline"));
   assert.match(ensure, /cargo tree --offline --all-features --target all/);
   assert.match(ensure, /check-shared-dependency-locks\.mjs/);
-  assert.match(ensure, /lock_check_args\+\=\(--local-heads\)/);
+  assert.match(ensure, /if \[\[ "\$mode" == local \]\]; then\s+node "\$root\/scripts\/check-shared-dependency-locks\.mjs" --local-heads/);
   assert.match(ensure, /cargo tree --locked --all-features --target all/);
   assert.match(powershellEnsure, /ensure-sibling-repos\.sh/);
 });
