@@ -32,8 +32,10 @@ if [[ -f "$root/src-tauri/Cargo.toml" ]]; then
   fi
   sibling_zmanager="$(dirname "$root")/zmanager"
   if [[ -f "$sibling_zmanager/Cargo.lock" ]]; then
-    lock_check_args=()
-    [[ "$mode" == local ]] && lock_check_args+=(--local-heads)
-    node "$root/scripts/check-shared-dependency-locks.mjs" "${lock_check_args[@]}" "$sibling_zmanager/Cargo.lock" "$root/src-tauri/Cargo.lock"
+    if [[ "$mode" == local ]]; then
+      node "$root/scripts/check-shared-dependency-locks.mjs" --local-heads "$sibling_zmanager/Cargo.lock" "$root/src-tauri/Cargo.lock"
+    else
+      node "$root/scripts/check-shared-dependency-locks.mjs" "$sibling_zmanager/Cargo.lock" "$root/src-tauri/Cargo.lock"
+    fi
   fi
 fi

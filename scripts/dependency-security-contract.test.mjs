@@ -149,6 +149,8 @@ test("release lock captures controlled sibling commits and gate verifies them", 
   const siblingPreparation = read("scripts/ensure-sibling-repos.sh");
   assert.match(siblingPreparation, /if \[\[ "\$mode" == local \]\]; then\s+cargo fetch --manifest-path "\$root\/src-tauri\/Cargo\.toml"\s+cargo tree --offline --all-features --target all/);
   assert.match(siblingPreparation, /else\s+cargo tree --locked --all-features --target all/);
+  assert.match(siblingPreparation, /if \[\[ "\$mode" == local \]\]; then\s+node "\$root\/scripts\/check-shared-dependency-locks\.mjs" --local-heads/);
+  assert.match(siblingPreparation, /else\s+node "\$root\/scripts\/check-shared-dependency-locks\.mjs" "\$sibling_zmanager\/Cargo\.lock"/);
   assert.match(read("scripts/ensure-sibling-repos.sh"), /release-gate\.sh" verify-build/);
   assert.match(read("scripts/ensure-sibling-repos.ps1"), /ensure-sibling-repos\.sh/);
   assert.match(read("scripts/release-gate.sh"), /refs\/tags\/\$zmanager_tag\^\{commit\}/);
