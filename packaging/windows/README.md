@@ -3,6 +3,11 @@
 The Windows bundle uses the Tauri NSIS target plus `nsis-context-menu.nsh`, wired by
 `src-tauri/tauri.conf.json` at `bundle.windows.nsis.installerHooks`.
 
+The NSIS Start Menu and desktop shortcuts are shown as `ZManager`. The
+installer keeps Tauri's existing `zmanager-desktop` product identity for
+upgrades, migrates generated shortcuts after install, and removes the branded
+shortcuts on uninstall.
+
 The hook installs an architecture-matched COM DLL and registers the selected-item
 handler using the classic 7-Zip-compatible `shellex\ContextMenuHandlers` contract
 under `HKCU\Software\Classes`. Explorer initializes the handler with the complete
@@ -190,6 +195,18 @@ The default build continues to make the existing EXE artifacts. Add
 this same build path when the three `MS_STORE_*` Actions variables are set.
 `-Architecture arm64` produces the ARM64 package instead.
 
+For a local Windows 11 development install through MSIX, open an elevated
+Command Prompt or PowerShell window and run `scripts\build.bat msix`. This builds
+an unsigned development package with a separate `ZManager.LocalDev` identity,
+then installs it with `Add-AppxPackage -AllowUnsigned`. Windows 11 supports this
+for local testing; executable packages require administrator rights. This path
+does not use a trusted signing certificate and is not suitable for distribution.
+It refuses to install beside an NSIS build. Uninstall the local MSIX with:
+
+```powershell
+Get-AppxPackage -Name ZManager.LocalDev | Remove-AppxPackage
+```
+
 Desktop builds use the local profile by default. It keeps local identity,
 certificate, archive, and verification workflows available while hiding hosted
 account controls and disabling hosted account and status requests. Use
@@ -201,6 +218,7 @@ scripts\build.bat                 rem staging environment, local profile
 scripts\build.bat online          rem staging environment, online profile
 scripts\build.bat prod online     rem production environment, online profile
 scripts\build.bat prod            rem production environment, local profile
+scripts\build.bat msix            rem staging, local profile, unsigned Windows 11 MSIX install
 ```
 
 The server environment (`staging` or `prod`) and product profile (`local` or

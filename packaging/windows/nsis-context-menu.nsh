@@ -1,4 +1,6 @@
 !define ZM_EXE_NAME "zmanager-desktop.exe"
+!define ZM_START_MENU_SHORTCUT "ZManager.lnk"
+!define ZM_DESKTOP_SHORTCUT "ZManager.lnk"
 !define ZM_SHELL_EXTENSION_NAME "zmanager-shell-extension.dll"
 !define ZM_SHELL_EXTENSION_SOURCE "${__FILEDIR__}\..\..\target\windows-shell-extension\zmanager-shell-extension.dll"
 !define ZM_SHELL_EXTENSION_DESCRIPTION "ZManager Shell Extension"
@@ -605,7 +607,56 @@ zm_explorer_restart_later:
 zm_explorer_restart_done:
 !macroend
 
+Function ZM_MIGRATE_DESKTOP_SHORTCUT
+  ; Tauri creates this shortcut silently during install, or from the finish
+  ; page during an interactive install. The original shortcut is renamed so
+  ; its app model metadata stays attached to the branded link.
+  !insertmacro IsShortcutTarget "$DESKTOP\zmanager-desktop.lnk" "$INSTDIR\${ZM_EXE_NAME}"
+  Pop $R0
+  ${If} $R0 == 1
+    !insertmacro IsShortcutTarget "$DESKTOP\${ZM_DESKTOP_SHORTCUT}" "$INSTDIR\${ZM_EXE_NAME}"
+    Pop $R0
+    ${If} $R0 == 1
+      Delete "$DESKTOP\zmanager-desktop.lnk"
+    ${Else}
+      !insertmacro UnpinShortcut "$DESKTOP\${ZM_DESKTOP_SHORTCUT}"
+      Delete "$DESKTOP\${ZM_DESKTOP_SHORTCUT}"
+      Rename "$DESKTOP\zmanager-desktop.lnk" "$DESKTOP\${ZM_DESKTOP_SHORTCUT}"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; The interactive installer creates the desktop link from its finish-page
+; callback, after NSIS_HOOK_POSTINSTALL has run. Silent builds are covered by
+; the post-install hook; this callback handles the interactive finish page.
+Function .onGUIEnd
+  Call ZM_MIGRATE_DESKTOP_SHORTCUT
+FunctionEnd
+
 !macro NSIS_HOOK_POSTINSTALL
+  ; Keep Tauri's product name stable for NSIS upgrade detection, but present
+  ; the Start Menu shortcut as ZManager. Rename the generated shortcut once
+  ; so its Tauri metadata is preserved. On later upgrades Tauri recreates its
+  ; product-name shortcut; keep the existing branded shortcut when it still
+  ; targets this install and remove the temporary alias.
+  !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${ZM_EXE_NAME}"
+  Pop $R0
+  ${If} $R0 == 1
+    !insertmacro IsShortcutTarget "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}" "$INSTDIR\${ZM_EXE_NAME}"
+    Pop $R0
+    ${If} $R0 == 1
+      Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    ${Else}
+      !insertmacro UnpinShortcut "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}"
+      Delete "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}"
+      Rename "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}"
+    ${EndIf}
+  ${EndIf}
+
+  ; Silent builds create the desktop shortcut before this hook. Interactive
+  ; builds are handled from .onGUIEnd after the finish-page callback.
+  Call ZM_MIGRATE_DESKTOP_SHORTCUT
+
   SetOutPath "$INSTDIR"
   !insertmacro ZM_INSTALL_SHELL_EXTENSION_BINARY
   !insertmacro ZM_UNREGISTER_RETIRED_SHELL_EXTENSION_CLASSES
@@ -723,6 +774,23 @@ zm_uninstall_shell_protocol_done:
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; Run after the running-app check and core uninstall. Preserve branded links
+  ; during an in-place update; remove them only after a completed uninstall.
+  ${If} $UpdateMode != 1
+    !insertmacro IsShortcutTarget "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}" "$INSTDIR\${ZM_EXE_NAME}"
+    Pop $R0
+    ${If} $R0 == 1
+      !insertmacro UnpinShortcut "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}"
+      Delete "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}"
+    ${EndIf}
+    !insertmacro IsShortcutTarget "$DESKTOP\${ZM_DESKTOP_SHORTCUT}" "$INSTDIR\${ZM_EXE_NAME}"
+    Pop $R0
+    ${If} $R0 == 1
+      !insertmacro UnpinShortcut "$DESKTOP\${ZM_DESKTOP_SHORTCUT}"
+      Delete "$DESKTOP\${ZM_DESKTOP_SHORTCUT}"
+    ${EndIf}
+  ${EndIf}
+
   ; NSIS has removed the rest of the application files by this point. Queue
   ; the install directory after the locked DLL removals, matching 7-Zip's
   ; best-effort directory cleanup at reboot without requesting that reboot.

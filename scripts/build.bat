@@ -6,16 +6,30 @@ setlocal enabledelayedexpansion
 :: explicit choice: build.bat prod. 
 set "BUILD_ENV=%~1"
 set "PROFILE=%~2"
+set "INSTALL_FORMAT=%~3"
+if /I "%BUILD_ENV%"=="msix" (
+    set "BUILD_ENV=staging"
+    set "PROFILE=local"
+    set "INSTALL_FORMAT=msix"
+)
+if /I "%BUILD_ENV%"=="nsis" (
+    set "BUILD_ENV=staging"
+    set "PROFILE=local"
+    set "INSTALL_FORMAT=nsis"
+)
 if /I "%BUILD_ENV%"=="local" (
     set "BUILD_ENV=staging"
     set "PROFILE=local"
+    if /I "%~2"=="msix" set "INSTALL_FORMAT=msix"
 )
 if /I "%BUILD_ENV%"=="online" (
     set "BUILD_ENV=staging"
     set "PROFILE=online"
+    if /I "%~2"=="msix" set "INSTALL_FORMAT=msix"
 )
 if not defined BUILD_ENV set "BUILD_ENV=staging"
 if not defined PROFILE set "PROFILE=local"
+if not defined INSTALL_FORMAT set "INSTALL_FORMAT=nsis"
 set "ZMANAGER_BUILD_MODE=local"
 if /I not "%BUILD_ENV%"=="staging" if /I not "%BUILD_ENV%"=="prod" (
     echo Error: Unsupported build environment "%BUILD_ENV%".
@@ -29,10 +43,16 @@ if /I not "%PROFILE%"=="local" if /I not "%PROFILE%"=="online" (
     echo        build.bat [local^|online]
     exit /b 2
 )
-if not "%~3"=="" (
-    echo Error: Unexpected argument "%~3".
-    echo Usage: build.bat [staging^|prod] [local^|online]
-    echo        build.bat [local^|online]
+if /I not "%INSTALL_FORMAT%"=="nsis" if /I not "%INSTALL_FORMAT%"=="msix" (
+    echo Error: Unsupported install format "%INSTALL_FORMAT%".
+    echo Usage: build.bat [staging^|prod] [local^|online] [nsis^|msix]
+    echo        build.bat [local^|online] [nsis^|msix]
+    exit /b 2
+)
+if not "%~4"=="" (
+    echo Error: Unexpected argument "%~4".
+    echo Usage: build.bat [staging^|prod] [local^|online] [nsis^|msix]
+    echo        build.bat [local^|online] [nsis^|msix]
     exit /b 2
 )
 echo Build profile: %PROFILE%
@@ -48,14 +68,23 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:: build.bat installs the NSIS package. Do not silently add an NSIS copy next
-:: to a Store MSIX, which has separate app state and Explorer registrations.
-echo Checking for an existing Microsoft Store installation...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\assert-windows-nsis-install-target.ps1"
-if errorlevel 1 (
-    echo Error: Remove the Store MSIX before installing the NSIS build.
-    popd
-    exit /b 1
+if /I "%INSTALL_FORMAT%"=="nsis" (
+    rem NSIS and MSIX use separate app state and Explorer registrations.
+    echo Checking for an existing MSIX installation...
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\assert-windows-nsis-install-target.ps1"
+    if errorlevel 1 (
+        echo Error: Remove the MSIX before installing the NSIS build.
+        popd
+        exit /b 1
+    )
+) else (
+    echo Checking for an existing NSIS installation...
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\assert-windows-msix-install-target.ps1"
+    if errorlevel 1 (
+        echo Error: Remove the NSIS installation before installing the MSIX build.
+        popd
+        exit /b 1
+    )
 )
 
 :: Enable Windows long-path support for this process if available.
@@ -97,8 +126,13 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-echo [3/3] Running static Windows build and installation...
-powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\build-windows-static.ps1" -Environment "%BUILD_ENV%" -Profile "%PROFILE%" -InstallClang -Install
+if /I "%INSTALL_FORMAT%"=="msix" (
+    echo [3/3] Running static Windows build and installing unsigned development MSIX...
+    powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\build-windows-static.ps1" -Environment "%BUILD_ENV%" -Profile "%PROFILE%" -InstallClang -BuildLocalMsix -InstallLocalMsix
+) else (
+    echo [3/3] Running static Windows build and NSIS installation...
+    powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\build-windows-static.ps1" -Environment "%BUILD_ENV%" -Profile "%PROFILE%" -InstallClang -Install
+)
 if %ERRORLEVEL% neq 0 (
     echo Error: Build or installation failed.
     popd

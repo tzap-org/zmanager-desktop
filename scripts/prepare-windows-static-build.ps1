@@ -14,6 +14,8 @@ param(
     [switch]$InstallNodeModules,
     [switch]$Build,
     [switch]$BuildStoreMsix,
+    [switch]$BuildLocalMsix,
+    [switch]$InstallLocalMsix,
     [string]$StorePackageName = "",
     [string]$StorePublisher = "",
     [string]$StorePublisherDisplayName = ""
@@ -586,6 +588,8 @@ if ($Build) {
             -NodePath $script:resolvedNodePath `
             -InstallClang:$InstallMissing `
             -BuildStoreMsix:$BuildStoreMsix `
+            -BuildLocalMsix:$BuildLocalMsix `
+            -InstallLocalMsix:$InstallLocalMsix `
             -StorePackageName $StorePackageName `
             -StorePublisher $StorePublisher `
             -StorePublisherDisplayName $StorePublisherDisplayName

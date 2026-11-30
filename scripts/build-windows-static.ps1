@@ -12,6 +12,8 @@ param(
     [switch]$InstallClang,
     [switch]$Install,
     [switch]$BuildStoreMsix,
+    [switch]$BuildLocalMsix,
+    [switch]$InstallLocalMsix,
     [string]$StorePackageName = "",
     [string]$StorePublisher = "",
     [string]$StorePublisherDisplayName = "",
@@ -32,6 +34,18 @@ if ($Install) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "assert-windows-nsis-install-target.ps1")
     if ($LASTEXITCODE -ne 0) {
         throw "NSIS installation stopped because a Microsoft Store MSIX is installed."
+    }
+}
+
+if ($InstallLocalMsix) {
+    if ([Environment]::OSVersion.Version.Build -lt 22000) {
+        throw "Unsigned MSIX installation requires Windows 11."
+    }
+
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw "Installing an unsigned MSIX containing executable code requires an elevated terminal. Reopen Command Prompt or PowerShell as Administrator and run build.bat msix."
     }
 }
 
@@ -384,6 +398,31 @@ if ($BuildStoreMsix) {
         -PublisherDisplayName $StorePublisherDisplayName
     if ($LASTEXITCODE -ne 0) {
         throw "Microsoft Store MSIX packaging failed with exit code $LASTEXITCODE."
+    }
+}
+
+if ($BuildLocalMsix -or $InstallLocalMsix) {
+    $msixScript = Join-Path $PSScriptRoot "package-windows-msix.ps1"
+    & $msixScript `
+        -CargoTargetDir $cargoTargetDir `
+        -Architecture $resolvedArch `
+        -PackageName "ZManager.LocalDev" `
+        -Publisher "CN=ZManager Local Development" `
+        -PublisherDisplayName "ZManager Local Development" `
+        -LocalUnsigned
+    if ($LASTEXITCODE -ne 0) {
+        throw "Local development MSIX packaging failed with exit code $LASTEXITCODE."
+    }
+
+    if ($InstallLocalMsix) {
+        $tauriConfig = Get-Content (Join-Path $repoRoot "src-tauri\tauri.conf.json") -Raw | ConvertFrom-Json
+        $packagePath = Join-Path $repoRoot "target\msix\$resolvedArch\zmanager-desktop-$($tauriConfig.version)-windows-$resolvedArch-local-unsigned.msix"
+        if (-not (Test-Path -LiteralPath $packagePath -PathType Leaf)) {
+            throw "Local MSIX package was not found: $packagePath"
+        }
+
+        Write-Host "Installing unsigned local development MSIX: $packagePath"
+        Add-AppxPackage -Path $packagePath -AllowUnsigned
     }
 }
 

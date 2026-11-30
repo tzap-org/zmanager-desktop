@@ -10,6 +10,7 @@ param(
     [string]$Publisher,
     [Parameter(Mandatory = $true)]
     [string]$PublisherDisplayName,
+    [switch]$LocalUnsigned,
     [string]$OutputDirectory = ""
 )
 
@@ -17,7 +18,14 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot "windows-package-artifact.ps1")
 
-if ($PackageName -notmatch '^[A-Za-z0-9.-]{3,50}$') {
+if ($LocalUnsigned) {
+    # Windows 11 supports unsigned development packages through
+    # Add-AppxPackage -AllowUnsigned. The OID gives this dev package an identity
+    # that cannot collide with Microsoft's signed Store package.
+    $PackageName = "ZManager.LocalDev"
+    $Publisher = "CN=ZManager Local Development, OID.2.25.311729368913984317654407730594956997722=1"
+    $PublisherDisplayName = "ZManager Local Development"
+} elseif ($PackageName -notmatch '^[A-Za-z0-9.-]{3,50}$') {
     throw "PackageName must be the reserved Microsoft Store package identity name (3-50 letters, digits, dots, or hyphens)."
 }
 if ($Publisher -notmatch '^CN=') {
@@ -164,10 +172,15 @@ if (-not $makeAppx) {
     throw "MakeAppx.exe was not found in the Windows SDK. Install the Windows 10/11 SDK and retry."
 }
 
-$packagePath = Join-Path $OutputDirectory "zmanager-desktop-$($tauriConfig.version)-windows-$Architecture.msix"
+$packageSuffix = if ($LocalUnsigned) { "-local-unsigned" } else { "" }
+$packagePath = Join-Path $OutputDirectory "zmanager-desktop-$($tauriConfig.version)-windows-$Architecture$packageSuffix.msix"
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 & $makeAppx.FullName pack /d $stage /p $packagePath /o
 if ($LASTEXITCODE -ne 0) {
     throw "MakeAppx failed with exit code $LASTEXITCODE."
 }
-Write-Host "Created unsigned Store submission package: $packagePath"
+if ($LocalUnsigned) {
+    Write-Host "Created unsigned local development package: $packagePath"
+} else {
+    Write-Host "Created unsigned Store submission package: $packagePath"
+}

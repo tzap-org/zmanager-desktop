@@ -17,6 +17,40 @@ $shellActionManifest = Get-Content -Raw $shellActionManifestPath | ConvertFrom-J
 $handler = Get-Content -Raw $extensionHandler
 $batch = Get-Content -Raw $batchBuild
 $static = Get-Content -Raw $staticBuild
+$msixTargetGuard = Get-Content -Raw (Join-Path $PSScriptRoot "assert-windows-msix-install-target.ps1")
+
+# Keep the NSIS package identity stable for in-place updates while presenting
+# both migrated shortcuts with the branded name.
+$tauriConfig = Get-Content -Raw (Join-Path $repoRoot "src-tauri\tauri.conf.json") | ConvertFrom-Json
+if ($tauriConfig.productName -ne "zmanager-desktop" -or
+    -not $nsis.Contains('!define ZM_START_MENU_SHORTCUT "ZManager.lnk"') -or
+    -not $nsis.Contains('!define ZM_DESKTOP_SHORTCUT "ZManager.lnk"') -or
+    -not $nsis.Contains('Function ZM_MIGRATE_DESKTOP_SHORTCUT') -or
+    -not $nsis.Contains('Function .onGUIEnd') -or
+    -not $nsis.Contains('Call ZM_MIGRATE_DESKTOP_SHORTCUT') -or
+    -not $nsis.Contains('!insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${ZM_EXE_NAME}"') -or
+    -not $nsis.Contains('Rename "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}"') -or
+    -not $nsis.Contains('!insertmacro IsShortcutTarget "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}" "$INSTDIR\${ZM_EXE_NAME}"') -or
+    -not $nsis.Contains('Delete "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}"') -or
+    -not $nsis.Contains('!insertmacro IsShortcutTarget "$DESKTOP\zmanager-desktop.lnk" "$INSTDIR\${ZM_EXE_NAME}"') -or
+    -not $nsis.Contains('Rename "$DESKTOP\zmanager-desktop.lnk" "$DESKTOP\${ZM_DESKTOP_SHORTCUT}"') -or
+    -not $nsis.Contains('!insertmacro IsShortcutTarget "$DESKTOP\${ZM_DESKTOP_SHORTCUT}" "$INSTDIR\${ZM_EXE_NAME}"') -or
+    -not $nsis.Contains('Delete "$DESKTOP\${ZM_DESKTOP_SHORTCUT}"')) {
+    throw "NSIS Start Menu and desktop shortcuts must migrate to ZManager while retaining the existing product identity for upgrades and uninstall."
+}
+if (-not $msixTargetGuard.Contains('Uninstall\zmanager-desktop') -or
+    -not $msixTargetGuard.Contains('Join-Path $installLocation "zmanager-desktop.exe"')) {
+    throw "The MSIX install guard must detect the current Tauri NSIS uninstall key and validate its executable before blocking a switch."
+}
+$preUninstallHook = [regex]::Match($nsis, '(?s)!macro NSIS_HOOK_PREUNINSTALL(.*?)!macroend').Groups[1].Value
+$postUninstallHook = [regex]::Match($nsis, '(?s)!macro NSIS_HOOK_POSTUNINSTALL(.*?)!macroend').Groups[1].Value
+if (-not $postUninstallHook.Contains('${If} $UpdateMode != 1') -or
+    -not $postUninstallHook.Contains('Delete "$SMPROGRAMS\${ZM_START_MENU_SHORTCUT}"') -or
+    -not $postUninstallHook.Contains('Delete "$DESKTOP\${ZM_DESKTOP_SHORTCUT}"') -or
+    $preUninstallHook.Contains('${ZM_START_MENU_SHORTCUT}') -or
+    $preUninstallHook.Contains('${ZM_DESKTOP_SHORTCUT}')) {
+    throw "Branded shortcuts must be removed only after a successful non-update uninstall, not before the running-app check or during updates."
+}
 
 $rustRootIds = [regex]::Matches($rust, 'const (?:ARCHIVE_ROOT_CLSID|CREATE_ROOT_CLSID): GUID = GUID::from_u128\(0x([0-9a-fA-F_]+)\)') |
     ForEach-Object { $_.Groups[1].Value.Replace('_', '').ToLowerInvariant() } |
