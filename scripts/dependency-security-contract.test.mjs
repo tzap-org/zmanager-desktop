@@ -156,8 +156,8 @@ test("release lock captures controlled sibling commits and gate verifies them", 
   assert.match(read("scripts/release-gate.sh"), /refs\/tags\/\$zmanager_tag\^\{commit\}/);
   assert.match(read("scripts/release-gate.sh"), /require_tagged_commit tzap/);
   assert.match(read("scripts/release-gate.sh"), /ZMANAGER_NOTARIZATION_TEST/);
-  assert.equal(reviewedCoreRevision, "b3e54e1be5fb537f6b05211d9397a2e91b28be08");
-  assert.equal(reviewedTzapRevision, "67bedbfc1f77190596ad9f0c2dc8b286e3d23d72");
+  assert.equal(reviewedCoreRevision, "831a9c0a2f1ca1205f22b659c8d38175c08499f4");
+  assert.equal(reviewedTzapRevision, "6a0fc02e8c1ed43aa10c32d0611d99d0ff3d5184");
   assert.match(read(".github/workflows/security-audit.yml"), /check-shared-dependency-locks\.mjs/);
   assert.match(read("scripts/ensure-sibling-repos.sh"), /check-shared-dependency-locks\.mjs/);
   const opensslSetup = read("scripts/pinned-openssl.sh");
