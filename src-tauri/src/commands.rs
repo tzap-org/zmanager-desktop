@@ -3031,6 +3031,7 @@ fn map_overwrite_policy(policy: crate::dto::OverwritePolicyDto) -> OverwritePoli
         crate::dto::OverwritePolicyDto::Refuse => OverwritePolicy::Refuse,
         crate::dto::OverwritePolicyDto::Replace => OverwritePolicy::Replace,
         crate::dto::OverwritePolicyDto::Rename => OverwritePolicy::Rename,
+        crate::dto::OverwritePolicyDto::Skip => OverwritePolicy::Skip,
         crate::dto::OverwritePolicyDto::Ask => OverwritePolicy::Ask,
     }
 }
@@ -3197,6 +3198,14 @@ mod tests {
     use openssl::pkey::PKey;
     use openssl::rsa::Rsa;
     use openssl::x509::X509NameBuilder;
+
+    #[test]
+    fn maps_all_user_facing_overwrite_policies_to_core_policies() {
+        assert_eq!(map_overwrite_policy(OverwritePolicyDto::Ask), OverwritePolicy::Ask);
+        assert_eq!(map_overwrite_policy(OverwritePolicyDto::Rename), OverwritePolicy::Rename);
+        assert_eq!(map_overwrite_policy(OverwritePolicyDto::Replace), OverwritePolicy::Replace);
+        assert_eq!(map_overwrite_policy(OverwritePolicyDto::Skip), OverwritePolicy::Skip);
+    }
 
     #[test]
     fn split_archive_companions_match_only_the_same_volume_set_and_directory() {

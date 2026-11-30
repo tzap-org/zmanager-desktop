@@ -562,7 +562,7 @@ export type StartExtractRequest = {
   destinationPath: string;
   password?: string;
   recipientKeyId?: string;
-  overwrite: "rename" | "ask";
+  overwrite: "ask" | "rename" | "replace" | "skip";
   destinationCollisionStrategy?: "refuse" | "rename" | "renameIfBlocked";
   entryPaths?: string[];
   selectAll?: boolean;
@@ -580,7 +580,7 @@ export type PreviewEntryRequest = {
   archivePath: string;
   entryPath: string;
   password?: string;
-  overwrite: "refuse" | "replace" | "rename" | "ask";
+  overwrite: "refuse" | "replace" | "rename" | "skip" | "ask";
   stripComponents: number;
   retainForNavigation?: boolean;
 };

@@ -38,12 +38,20 @@ describe("preferences helpers", () => {
     expect(loadAppPreferences(null)).toEqual(DEFAULT_APP_PREFERENCES);
   });
 
-  it.each(["refuse", "replace", "unrecognized"])("defaults legacy or unknown extraction policy %s to Ask", (value) => {
+  it.each(["refuse", "unrecognized"])("defaults unsupported extraction policy %s to Ask", (value) => {
     const preferences = loadAppPreferences(memoryStorage({
       [PREFERENCE_KEYS.defaultExtractOverwrite]: value,
     }));
 
     expect(preferences.defaultExtractOverwrite).toBe("ask");
+  });
+
+  it.each(["ask", "rename", "replace", "skip"] as const)("loads %s as an extraction overwrite preference", (value) => {
+    const preferences = loadAppPreferences(memoryStorage({
+      [PREFERENCE_KEYS.defaultExtractOverwrite]: value,
+    }));
+
+    expect(preferences.defaultExtractOverwrite).toBe(value);
   });
 
   it("uses safe archive creation defaults for every supported format", () => {

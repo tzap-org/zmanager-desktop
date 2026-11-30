@@ -874,6 +874,7 @@ pub enum OverwritePolicyDto {
     Refuse,
     Replace,
     Rename,
+    Skip,
     Ask,
 }
 

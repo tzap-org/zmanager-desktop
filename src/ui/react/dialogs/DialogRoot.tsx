@@ -575,6 +575,12 @@ function ExtractDialog({
                       <SelectItem value="rename">
                         {i18n.t("extract.overwrite.rename")}
                       </SelectItem>
+                      <SelectItem value="replace">
+                        {i18n.t("extract.overwrite.replace")}
+                      </SelectItem>
+                      <SelectItem value="skip">
+                        {i18n.t("extract.overwrite.skip")}
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                 </label>

@@ -57,6 +57,24 @@ describe("React archive workspace", () => {
     expect(html).toContain("Open Archive");
   });
 
+  it("offers all overwrite policies in the archive extraction pane", () => {
+    const store = createZManagerAppStore(archiveSnapshot(), noopZManagerReactActions);
+    const rendered = render(
+      createElement(
+        ZManagerAppRuntimeProvider,
+        { store },
+        createElement(ArchiveWorkspace),
+      ),
+    );
+
+    fireEvent.click(document.querySelector("#extract-overwrite")!);
+
+    for (const label of ["Ask", "Rename", "Replace", "Skip"]) {
+      expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
+    }
+    rendered.unmount();
+  });
+
   it("shows and routes archive breadcrumbs back through nested levels", () => {
     const initial = archiveSnapshot();
     const snapshot = createZManagerReactSnapshot({

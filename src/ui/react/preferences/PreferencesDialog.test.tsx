@@ -32,6 +32,25 @@ describe("React preferences dialog", () => {
     expect(html).toContain('id="preferences-save"');
   });
 
+  it("offers all overwrite policies as the default extraction preference", () => {
+    const store = createZManagerAppStore(preferencesSnapshot(), noopZManagerReactActions);
+    const rendered = render(
+      createElement(
+        ZManagerAppRuntimeProvider,
+        { store },
+        createElement(PreferencesDialog),
+      ),
+    );
+
+    fireEvent.click(document.querySelector('[data-pref-page-target="extraction"]')!);
+    fireEvent.click(document.querySelector("#pref-extract-overwrite")!);
+
+    for (const label of ["Ask", "Rename", "Replace", "Skip"]) {
+      expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
+    }
+    rendered.unmount();
+  });
+
   it("keeps every shared create flag with the selected archive-format defaults", () => {
     const html = renderPreferences(
       preferencesSnapshot({ defaultArchiveFormat: "tzap" }),

@@ -85,6 +85,44 @@ describe("DialogRoot", () => {
     expect(html).not.toContain("correct horse");
   });
 
+  it("offers all overwrite policies for an individual extraction", () => {
+    const initial = createInitialZManagerReactSnapshot();
+    const dialog: ZManagerDialogSnapshot = {
+      kind: "extract",
+      mode: "archive",
+      title: "Extract",
+      message: "Choose a destination.",
+      startLabel: "Extract",
+      destination: "C:/out",
+      destinationHistory: [],
+      useSubfolder: false,
+      subfolder: "",
+      pathMode: "full",
+      overwrite: "ask",
+      stripComponents: "0",
+      deduplicateRoot: false,
+      tzapRestorePolicy: "portable",
+      tzapAllowDegraded: false,
+      ignoreSymlinks: false,
+      passwordPromptOpen: false,
+    };
+    const store = createZManagerAppStore({ ...initial, dialog });
+    const rendered = render(
+      createElement(
+        ZManagerAppRuntimeProvider,
+        { store },
+        createElement(DialogRoot),
+      ),
+    );
+
+    fireEvent.click(document.querySelector("#browse-overwrite")!);
+
+    for (const label of ["Ask", "Rename", "Replace", "Skip"]) {
+      expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
+    }
+    rendered.unmount();
+  });
+
   it("carries the extraction pane password into the toolbar-opened dialog", async () => {
     const initial = createInitialZManagerReactSnapshot();
     const dialog: ZManagerDialogSnapshot = {
