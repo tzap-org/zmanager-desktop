@@ -124,9 +124,9 @@ test("the product lockfile uses the reviewed codec sources and excludes yanked c
   const versions = (name) => packageEntries(name).map((entry) => entry.match(/^version = "([^"]+)"/m)?.[1]);
 
   assert.deepEqual(versions("backhand"), ["0.25.5"]);
-  assert.deepEqual(versions("tzap-core"), ["0.3.1-dev"]);
-  assert.deepEqual(versions("tzap-plugin-keywrap"), ["0.3.1-dev"]);
-  assert.deepEqual(versions("tzap-plugin-signing"), ["0.3.1-dev"]);
+  assert.deepEqual(versions("tzap-core"), ["0.3.2-dev"]);
+  assert.deepEqual(versions("tzap-plugin-keywrap"), ["0.3.2-dev"]);
+  assert.deepEqual(versions("tzap-plugin-signing"), ["0.3.2-dev"]);
   assert.deepEqual(versions("openssl"), ["0.10.82"]);
   assert.deepEqual(versions("openssl-sys"), ["0.9.118"]);
   assert.doesNotMatch(packageEntries("tzap-core")[0], /source =|checksum =/,
