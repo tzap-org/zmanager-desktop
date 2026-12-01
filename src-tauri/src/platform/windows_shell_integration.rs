@@ -13,12 +13,15 @@ mod native {
 
     use serde::Deserialize;
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, WAIT_ABANDONED, WAIT_OBJECT_0},
+        Foundation::{CloseHandle, HWND, WAIT_ABANDONED, WAIT_OBJECT_0},
         System::{
-            SystemInformation::{GetNativeSystemInfo, PROCESSOR_ARCHITECTURE_AMD64, PROCESSOR_ARCHITECTURE_ARM64, SYSTEM_INFO},
-            Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
+            SystemInformation::IMAGE_FILE_MACHINE_UNKNOWN,
+            Threading::{CreateMutexW, IsWow64Process2, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, ReleaseMutex, WaitForSingleObject},
         },
-        UI::Shell::SHChangeNotify,
+        UI::{
+            Shell::SHChangeNotify,
+            WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId},
+        },
     };
     use winreg::{RegKey, RegValue, enums::*};
 
@@ -211,17 +214,36 @@ mod native {
         Ok(Some(u16::from_le_bytes(bytes[offset + 4..offset + 6].try_into().unwrap())))
     }
 
-    fn explorer_machine() -> u16 {
-        let mut info = SYSTEM_INFO::default();
-        unsafe { GetNativeSystemInfo(&mut info) };
-        let architecture = unsafe { info.Anonymous.Anonymous.wProcessorArchitecture };
-        if architecture == PROCESSOR_ARCHITECTURE_AMD64 {
-            0x8664
-        } else if architecture == PROCESSOR_ARCHITECTURE_ARM64 {
-            0xAA64
-        } else {
-            0
+    fn effective_process_machine(process_machine: u16, native_machine: u16) -> u16 {
+        if process_machine != IMAGE_FILE_MACHINE_UNKNOWN { process_machine } else { native_machine }
+    }
+
+    fn explorer_machine() -> io::Result<u16> {
+        let shell_window: HWND = unsafe { GetShellWindow() };
+        if shell_window.is_null() {
+            return Err(io::Error::other("Windows shell window is unavailable"));
         }
+
+        let mut process_id = 0;
+        if unsafe { GetWindowThreadProcessId(shell_window, &mut process_id) } == 0 || process_id == 0 {
+            return Err(io::Error::other("could not identify the Windows shell process"));
+        }
+
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id) };
+        if process.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+
+        let mut process_machine = IMAGE_FILE_MACHINE_UNKNOWN;
+        let mut native_machine = IMAGE_FILE_MACHINE_UNKNOWN;
+        let queried = unsafe { IsWow64Process2(process, &mut process_machine, &mut native_machine) } != 0;
+        let error = (!queried).then(io::Error::last_os_error);
+        unsafe { CloseHandle(process) };
+        if let Some(error) = error {
+            return Err(error);
+        }
+
+        Ok(effective_process_machine(process_machine, native_machine))
     }
 
     fn metadata_owner() -> io::Result<Option<Owner>> {
@@ -313,7 +335,7 @@ mod native {
         if !owner.executable.is_file() || !owner.dll.is_file() {
             return Ok(State::Stale(owner));
         }
-        if machine_for(&owner.dll)? != Some(explorer_machine()) {
+        if machine_for(&owner.dll)? != Some(explorer_machine()?) {
             return Ok(State::IncompatibleArchitecture(owner));
         }
         if same_path(&owner.executable, current_executable) && same_path(&owner.dll, current_dll) {
@@ -372,7 +394,8 @@ mod native {
         if !executable.is_file() || !dll.is_file() {
             return Err("The app executable and sibling shell-extension DLL are required.".to_owned());
         }
-        if machine_for(&dll).map_err(|error| error.to_string())? != Some(explorer_machine()) {
+        let explorer_machine = explorer_machine().map_err(|error| format!("identify Explorer architecture: {error}"))?;
+        if machine_for(&dll).map_err(|error| error.to_string())? != Some(explorer_machine) {
             return Err("This shell-extension DLL cannot be loaded by Explorer on this system.".to_owned());
         }
         let state = inspect_raw(&executable, &dll).map_err(|error| error.to_string())?;
@@ -416,9 +439,13 @@ mod native {
             State::Stale(owner) if !restore_previous => (owner, None),
             _ => return Err("this copy does not own the current Explorer registration".to_owned()),
         };
-        let target = target.filter(|previous| {
-            previous.executable.is_file() && previous.dll.is_file() && machine_for(&previous.dll).ok().flatten() == Some(explorer_machine())
-        });
+        let target = match target {
+            Some(previous) if previous.executable.is_file() && previous.dll.is_file() => {
+                let explorer_machine = explorer_machine().map_err(|error| format!("identify Explorer architecture: {error}"))?;
+                (machine_for(&previous.dll).ok().flatten() == Some(explorer_machine)).then_some(previous)
+            }
+            _ => None,
+        };
         change_owner(Some(source), target, false)?;
         drop(_mutex);
         status()
@@ -448,9 +475,7 @@ mod native {
                 None => clear_registration()?,
             }
             let (executable, dll) = current_paths().map_err(|error| error.to_string())?;
-            let live = inspect_raw(&executable, &dll).map_err(|error| {
-                format!("could not verify the new registration: {error}")
-            })?;
+            let live = inspect_raw(&executable, &dll).map_err(|error| format!("could not verify the new registration: {error}"))?;
             let committed = match (&target, &live) {
                 (Some(target), state) => state_owner(state).is_some_and(|owner| same_owner_path(owner, target)),
                 (None, State::Disabled) => true,
@@ -637,6 +662,28 @@ mod native {
 
     fn notify_shell() {
         unsafe { SHChangeNotify(0x08000000, 0x2000, null_mut(), null_mut()) };
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{effective_process_machine, explorer_machine};
+        use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_UNKNOWN;
+
+        #[test]
+        fn reports_translated_shell_process_architecture() {
+            assert_eq!(effective_process_machine(0x8664, 0xAA64), 0x8664);
+        }
+
+        #[test]
+        fn reports_native_shell_process_architecture() {
+            assert_eq!(effective_process_machine(IMAGE_FILE_MACHINE_UNKNOWN, 0xAA64), 0xAA64);
+            assert_eq!(effective_process_machine(IMAGE_FILE_MACHINE_UNKNOWN, 0x8664), 0x8664);
+        }
+
+        #[test]
+        fn resolves_the_running_windows_shell_process_architecture() {
+            assert!(matches!(explorer_machine().unwrap(), 0x014c | 0x8664 | 0xAA64));
+        }
     }
 }
 

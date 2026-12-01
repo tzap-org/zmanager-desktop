@@ -259,6 +259,12 @@ if (-not $portableIntegration.Contains('RegistrySnapshot::capture()') -or
     -not $portableIntegration.Contains('dword_value(OWNER_KEY, "PendingLoadedRequestVersion")')) {
     throw "Portable ownership changes must snapshot and restore registry values on failure, including DWORD protocol state."
 }
+if (-not $portableIntegration.Contains('GetShellWindow()') -or
+    -not $portableIntegration.Contains('GetWindowThreadProcessId(shell_window, &mut process_id)') -or
+    -not $portableIntegration.Contains('IsWow64Process2(process, &mut process_machine, &mut native_machine)') -or
+    $portableIntegration.Contains('GetNativeSystemInfo')) {
+    throw "Portable DLL compatibility must use the shell process architecture, including translated-process architecture."
+}
 
 $portablePackageTest = Join-Path $PSScriptRoot "test-windows-portable-package.ps1"
 if (-not (Test-Path -LiteralPath $portablePackageTest -PathType Leaf)) {
