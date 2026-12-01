@@ -955,3 +955,18 @@ pub struct ShellIntegrationSetupDto {
     pub complete: bool,
     pub steps: Vec<ShellIntegrationSetupStepDto>,
 }
+
+/// Read-only view of the current user's classic Windows Explorer owner.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsShellIntegrationStatusDto {
+    pub state: String,
+    pub current_executable: String,
+    pub current_dll: String,
+    pub registered_executable: Option<String>,
+    pub registered_dll: Option<String>,
+    pub owner_kind: Option<String>,
+    pub previous_owner_executable: Option<String>,
+    pub explorer_refresh_may_be_pending: bool,
+    pub detail: Option<String>,
+}

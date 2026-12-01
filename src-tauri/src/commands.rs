@@ -6830,3 +6830,18 @@ pub fn shell_integration_setup() -> crate::dto::ShellIntegrationSetupDto {
 pub fn open_shell_integration_settings(target: Option<crate::dto::ShellIntegrationSettingsTarget>) -> Result<(), String> {
     crate::platform::open_shell_integration_settings(target)
 }
+
+#[tauri::command]
+pub fn windows_shell_integration_status() -> Result<crate::dto::WindowsShellIntegrationStatusDto, String> {
+    crate::platform::windows_shell_integration_status()
+}
+
+#[tauri::command]
+pub fn enable_windows_shell_integration(take_over: bool) -> Result<crate::dto::WindowsShellIntegrationStatusDto, String> {
+    crate::platform::enable_windows_shell_integration(take_over)
+}
+
+#[tauri::command]
+pub fn disable_windows_shell_integration(restore_previous: bool) -> Result<crate::dto::WindowsShellIntegrationStatusDto, String> {
+    crate::platform::disable_windows_shell_integration(restore_previous)
+}

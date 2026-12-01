@@ -50,7 +50,7 @@ import {
 } from "../../components/ui/field-message";
 
 type PreferencePage =
-  "folders" | "archive" | "columns" | "extraction" | "interface" | "lanSharing" | "safety" | "advanced";
+  "folders" | "archive" | "columns" | "extraction" | "interface" | "lanSharing" | "safety" | "advanced" | "windowsShell";
 type CreateFormat = AppPreferences["defaultArchiveFormat"];
 
 const FORMAT_LABELS: Record<CreateFormat, string> = {
@@ -71,6 +71,7 @@ const PAGE_ICONS: Record<PreferencePage, typeof FolderOpen> = {
   lanSharing: Wifi,
   safety: ShieldCheck,
   advanced: Sparkles, // reusing Sparkles or maybe Settings if imported, but let's use Sparkles for now
+  windowsShell: FolderOpen,
 };
 
 const PREFERENCE_PAGE_CLASS = [
@@ -105,6 +106,7 @@ const PAGES: readonly Readonly<{
   { id: "lanSharing", labelKey: "preferences.lanSharing.title" },
   { id: "safety", labelKey: "preferences.safety.title" },
   { id: "advanced", labelKey: "preferences.advanced.title" },
+  { id: "windowsShell", labelKey: "preferences.windowsShell.title" },
 ];
 
 export function PreferencesDialog() {
@@ -132,11 +134,19 @@ export function PreferencesDialog() {
   const customOutputSelected = draft.defaultOutputLocation === "customFolder";
   const customOutputMissing =
     customOutputSelected && !draft.customOutputFolderPath;
+  const shellIntegrationAvailable = snapshot.runtime.windowsShellIntegration?.state !== "unsupported"
+    && (snapshot.runtime.windowsShellIntegration !== null || snapshot.runtime.windowsShellIntegrationError !== null);
   const visiblePages = PAGES.filter(
-    (page) => page.id !== "lanSharing" || snapshot.runtime.isLocalSendAvailable,
+    (page) => page.id === "windowsShell"
+      ? shellIntegrationAvailable
+      : page.id !== "lanSharing" || snapshot.runtime.isLocalSendAvailable,
   );
   const effectiveActivePage =
-    activePage === "lanSharing" && !snapshot.runtime.isLocalSendAvailable ? "folders" : activePage;
+    activePage === "lanSharing" && !snapshot.runtime.isLocalSendAvailable
+      ? "folders"
+      : activePage === "windowsShell" && !shellIntegrationAvailable
+        ? "folders"
+        : activePage;
 
   return (
     <DesktopDialog
@@ -230,6 +240,7 @@ export function PreferencesDialog() {
               />
               <SafetyPage draft={draft} active={activePage === "safety"} />
               <AdvancedPage draft={draft} active={activePage === "advanced"} />
+              {shellIntegrationAvailable ? <WindowsShellIntegrationPage active={effectiveActivePage === "windowsShell"} /> : null}
               <p
                 id="preferences-status"
                 className={`mt-6 rounded-xl border px-4 py-3 text-xs ${customOutputMissing ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-400"}`}
@@ -270,6 +281,116 @@ export function PreferencesDialog() {
       onEscape={() => actions.handleDialogIntent({ type: "preferencesCancel" })}
       revealFirstInvalidControl={customOutputMissing}
     />
+  );
+}
+
+function WindowsShellIntegrationPage({ active }: Readonly<{ active: boolean }>) {
+  const snapshot = useZManagerSnapshot();
+  const actions = useZManagerActions();
+  const i18n = translatorForSnapshot(snapshot);
+  const [confirmation, setConfirmation] = useState<"switch" | "recover" | null>(null);
+  const status = snapshot.runtime.windowsShellIntegration;
+
+  useEffect(() => {
+    if (active) actions.handleDialogIntent({ type: "windowsShellIntegrationRefresh" });
+  }, [active, actions]);
+
+  const stateKey = status
+    ? `preferences.windowsShell.state.${status.state}` as const
+    : "preferences.windowsShell.state.checking" as const;
+
+  return (
+    <section
+      className={PREFERENCE_PAGE_CLASS}
+      data-pref-page="windowsShell"
+      hidden={!active}
+    >
+      <h3>{i18n.t("preferences.windowsShell.title")}</h3>
+      <p className={DESCRIPTION_CLASS}>{i18n.t("preferences.windowsShell.description")}</p>
+      <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900/70">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm font-semibold">{i18n.t("preferences.windowsShell.status")}</span>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold dark:bg-slate-800">{i18n.t(stateKey)}</span>
+        </div>
+        {status ? (
+          <dl className="grid gap-2 text-xs sm:grid-cols-[140px_minmax(0,1fr)]">
+            <dt className="text-slate-500 dark:text-slate-400">{i18n.t("preferences.windowsShell.currentCopy")}</dt>
+            <dd className="break-all font-mono">{status.currentExecutable}</dd>
+            {status.registeredExecutable ? (
+              <>
+                <dt className="text-slate-500 dark:text-slate-400">{i18n.t("preferences.windowsShell.registeredExecutable")}</dt>
+                <dd className="break-all font-mono">{status.registeredExecutable}</dd>
+              </>
+            ) : null}
+            {status.registeredDll ? (
+              <>
+                <dt className="text-slate-500 dark:text-slate-400">{i18n.t("preferences.windowsShell.registeredDll")}</dt>
+                <dd className="break-all font-mono">{status.registeredDll}</dd>
+              </>
+            ) : null}
+          </dl>
+        ) : null}
+        {status?.explorerRefreshMayBePending ? (
+          <p className="text-xs text-amber-700 dark:text-amber-300">{i18n.t("preferences.windowsShell.refreshPending")}</p>
+        ) : null}
+        {status?.detail || snapshot.runtime.windowsShellIntegrationError ? (
+          <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">
+            {status?.detail ?? snapshot.runtime.windowsShellIntegrationError}
+          </p>
+        ) : null}
+        {confirmation === "switch" ? (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="dialogPrimary" size="unset" onClick={() => {
+              setConfirmation(null);
+              actions.handleDialogIntent({ type: "windowsShellIntegrationEnable", takeOver: true });
+            }}>{i18n.t("preferences.windowsShell.confirmSwitch")}</Button>
+            <Button type="button" variant="dialog" size="unset" onClick={() => setConfirmation(null)}>{i18n.t("common.cancel")}</Button>
+          </div>
+        ) : confirmation === "recover" ? (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="dialogPrimary" size="unset" onClick={() => {
+              setConfirmation(null);
+              actions.handleDialogIntent({ type: "windowsShellIntegrationEnable", takeOver: true });
+            }}>{i18n.t("preferences.windowsShell.confirmReplace")}</Button>
+            <Button type="button" variant="dialog" size="unset" onClick={() => setConfirmation(null)}>{i18n.t("common.cancel")}</Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {status?.state === "disabled" ? (
+              <Button type="button" variant="dialogPrimary" size="unset" onClick={() => actions.handleDialogIntent({ type: "windowsShellIntegrationEnable", takeOver: false })}>
+                {i18n.t("preferences.windowsShell.enable")}
+              </Button>
+            ) : null}
+            {status?.state === "enabledOtherCopy" ? (
+              <Button type="button" variant="dialogPrimary" size="unset" onClick={() => setConfirmation("switch")}>
+                {i18n.t("preferences.windowsShell.switchToThisCopy")}
+              </Button>
+            ) : null}
+            {status?.state === "enabledThisCopy" ? (
+              <>
+                {status.previousOwnerExecutable ? (
+                  <Button type="button" variant="dialog" size="unset" onClick={() => actions.handleDialogIntent({ type: "windowsShellIntegrationDisable", restorePrevious: true })}>
+                    {i18n.t("preferences.windowsShell.returnToPrevious")}
+                  </Button>
+                ) : null}
+                <Button type="button" variant="dialog" size="unset" onClick={() => actions.handleDialogIntent({ type: "windowsShellIntegrationDisable", restorePrevious: false })}>
+                  {i18n.t("preferences.windowsShell.turnOff")}
+                </Button>
+              </>
+            ) : null}
+            {status && ["staleRegistration", "inconsistentRegistration", "unknownOwner", "incompatibleArchitecture"].includes(status.state) ? (
+              <Button type="button" variant="dialog" size="unset" onClick={() => setConfirmation("recover")}>
+                {i18n.t("preferences.windowsShell.replaceRegistration")}
+              </Button>
+            ) : null}
+            <Button type="button" variant="dialog" size="unset" onClick={() => actions.handleDialogIntent({ type: "windowsShellIntegrationRefresh" })}>
+              {i18n.t("preferences.windowsShell.refresh")}
+            </Button>
+          </div>
+        )}
+      </div>
+      <p className={SETTING_DESCRIPTION_CLASS}>{i18n.t("preferences.windowsShell.loadedDllNote")}</p>
+    </section>
   );
 }
 

@@ -60,6 +60,7 @@ import {
 import type { DefaultHandlerSnapshot } from "../../app/controllers/defaultHandlerController";
 import type { LocalSendIncomingTransferSnapshot } from "../../app/controllers/localSendIncomingTransfer";
 import type { LocalSendDeviceInfoDto, ShareRegistrySnapshot } from "../../app/controllers/shareQueueController";
+import type { WindowsShellIntegrationStatus } from "../../app/windowsShellIntegration";
 
 export type {
   ZManagerDialogAction,
@@ -84,6 +85,8 @@ export type ZManagerRuntimeSnapshot = Readonly<{
   isDesktop: boolean;
   isMacOs: boolean;
   isLocalSendAvailable: boolean;
+  windowsShellIntegration: WindowsShellIntegrationStatus | null;
+  windowsShellIntegrationError: string | null;
 }>;
 
 export type ZManagerArchiveNavigationCrumb = Readonly<{
@@ -351,6 +354,9 @@ export type ZManagerDialogIntent =
       decision: "accept" | "decline";
     }>
   | Readonly<{ type: "defaultHandlersRefresh" }>
+  | Readonly<{ type: "windowsShellIntegrationRefresh" }>
+  | Readonly<{ type: "windowsShellIntegrationEnable"; takeOver: boolean }>
+  | Readonly<{ type: "windowsShellIntegrationDisable"; restorePrevious: boolean }>
   | Readonly<{ type: "defaultHandlersSet" }>
   | Readonly<{ type: "defaultHandlersRestore" }>
   | Readonly<{ type: "preferencesSave" }>
@@ -458,7 +464,7 @@ export type CreateZManagerReactSnapshotInput = Readonly<{
   display: ZManagerReactDisplaySnapshot;
   commands: ZManagerReactCommandSnapshot;
   contextMenu?: ZManagerContextMenuSnapshot;
-  runtime?: ZManagerRuntimeSnapshot;
+  runtime?: Partial<ZManagerRuntimeSnapshot>;
   dialog?: ZManagerDialogSnapshot;
 }>;
 
@@ -545,6 +551,10 @@ export function createZManagerReactSnapshot(
       isDesktop: Boolean(input.runtime?.isDesktop),
       isMacOs: Boolean(input.runtime?.isMacOs),
       isLocalSendAvailable: Boolean(input.runtime?.isLocalSendAvailable),
+      windowsShellIntegration: input.runtime?.windowsShellIntegration
+        ? { ...input.runtime.windowsShellIntegration }
+        : null,
+      windowsShellIntegrationError: input.runtime?.windowsShellIntegrationError ?? null,
     },
     dialog: cloneDialogSnapshot(input.dialog ?? { kind: "none" }),
   });
@@ -584,7 +594,13 @@ export function createInitialZManagerReactSnapshot(): ZManagerReactSnapshot {
       secondaryCommandIds: ["refresh"],
     },
     contextMenu: { visible: false, id: 0 },
-    runtime: { isDesktop: false, isMacOs: false, isLocalSendAvailable: false },
+    runtime: {
+      isDesktop: false,
+      isMacOs: false,
+      isLocalSendAvailable: false,
+      windowsShellIntegration: null,
+      windowsShellIntegrationError: null,
+    },
     dialog: { kind: "none" },
   });
 }

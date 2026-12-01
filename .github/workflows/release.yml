@@ -278,6 +278,24 @@ jobs:
           }
           .\scripts\prepare-windows-static-build.ps1 @buildArgs
 
+      - name: Package portable Windows ZIP with shell extension
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}\zmbuild-${{ matrix.profile }}
+        run: |
+          $architecture = '${{ matrix.arch }}'
+          $triple = if ($architecture -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'aarch64-pc-windows-msvc' }
+          $variant = if ('${{ matrix.profile }}' -eq 'online') { 'full-' } else { '' }
+          $version = node -p "require('./package.json').version"
+          $executable = Join-Path $env:CARGO_TARGET_DIR "$triple\release\zmanager-desktop.exe"
+          $shellExtension = Join-Path $env:GITHUB_WORKSPACE 'target\windows-shell-extension\zmanager-shell-extension.dll'
+          $output = Join-Path $env:GITHUB_WORKSPACE "target\windows-portable\zmanager-desktop-$variant$version-windows-$architecture-portable.zip"
+          .\scripts\package-windows-portable.ps1 `
+            -Architecture $architecture `
+            -Executable $executable `
+            -ShellExtension $shellExtension `
+            -Output $output
+
       - name: Check staging E2E credentials
         id: staging_credentials
         shell: pwsh
@@ -353,6 +371,7 @@ jobs:
           path: |
             ${{ runner.temp }}\zmbuild-${{ matrix.profile }}\*\release\zmanager-desktop.exe
             ${{ runner.temp }}\zmbuild-${{ matrix.profile }}\*\release\bundle\nsis\*.exe
+            target\windows-portable\*.zip
             ${{ runner.temp }}\zmanager-desktop-*-third-party-licenses.zip
 
       - name: Upload sibling build provenance
@@ -570,7 +589,9 @@ jobs:
                 elif [[ "$src" == *"/bundle/nsis/"* ]] || [[ "$file_name" == *setup*.exe ]]; then
                   normalized_name="zmanager-desktop-${variant}${release_version}-windows-${arch}-installer.exe"
                 elif [[ "$file_name" == "zmanager-desktop.exe" ]]; then
-                  normalized_name="zmanager-desktop-${variant}${release_version}-windows-${arch}-portable.exe"
+                  normalized_name="zmanager-desktop-${variant}${release_version}-windows-${arch}-standalone.exe"
+                elif [[ "$file_name" == "zmanager-desktop-${variant}${release_version}-windows-${arch}-portable.zip" ]]; then
+                  normalized_name="$file_name"
                 else
                   echo "Skipping unknown windows artifact: $file_name" >&2
                   continue
@@ -583,7 +604,9 @@ jobs:
                 if [[ "$src" == *"/bundle/nsis/"* ]] || [[ "$file_name" == *setup*.exe ]]; then
                   normalized_name="zmanager-desktop-${variant}${release_version}-windows-${arch}-installer.exe"
                 elif [[ "$file_name" == "zmanager-desktop.exe" ]]; then
-                  normalized_name="zmanager-desktop-${variant}${release_version}-windows-${arch}-portable.exe"
+                  normalized_name="zmanager-desktop-${variant}${release_version}-windows-${arch}-standalone.exe"
+                elif [[ "$file_name" == "zmanager-desktop-${variant}${release_version}-windows-${arch}-portable.zip" ]]; then
+                  normalized_name="$file_name"
                 else
                   echo "Skipping unknown windows artifact: $file_name" >&2
                   continue
@@ -644,13 +667,13 @@ jobs:
 
           required_platform_artifacts=(
             "zmanager-desktop-${release_version}-windows-x64-installer.exe"
-            "zmanager-desktop-${release_version}-windows-x64-portable.exe"
+            "zmanager-desktop-${release_version}-windows-x64-portable.zip"
             "zmanager-desktop-full-${release_version}-windows-x64-installer.exe"
-            "zmanager-desktop-full-${release_version}-windows-x64-portable.exe"
+            "zmanager-desktop-full-${release_version}-windows-x64-portable.zip"
             "zmanager-desktop-${release_version}-windows-arm64-installer.exe"
-            "zmanager-desktop-${release_version}-windows-arm64-portable.exe"
+            "zmanager-desktop-${release_version}-windows-arm64-portable.zip"
             "zmanager-desktop-full-${release_version}-windows-arm64-installer.exe"
-            "zmanager-desktop-full-${release_version}-windows-arm64-portable.exe"
+            "zmanager-desktop-full-${release_version}-windows-arm64-portable.zip"
             "zmanager-desktop-${release_version}-linux-x64.deb"
             "zmanager-desktop-full-${release_version}-linux-x64.deb"
             "zmanager-desktop-${release_version}-linux-arm64.deb"

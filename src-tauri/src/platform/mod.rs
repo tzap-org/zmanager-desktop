@@ -1,6 +1,8 @@
 #[cfg(target_os = "windows")]
 mod windows;
 
+mod windows_shell_integration;
+
 #[cfg(target_os = "linux")]
 mod linux;
 
@@ -514,6 +516,18 @@ pub fn open_shell_integration_settings(target: Option<crate::dto::ShellIntegrati
         let _ = target;
         Err("shell integration settings are not applicable on this platform".to_owned())
     }
+}
+
+pub fn windows_shell_integration_status() -> Result<crate::dto::WindowsShellIntegrationStatusDto, String> {
+    windows_shell_integration::status()
+}
+
+pub fn enable_windows_shell_integration(take_over: bool) -> Result<crate::dto::WindowsShellIntegrationStatusDto, String> {
+    windows_shell_integration::enable(take_over)
+}
+
+pub fn disable_windows_shell_integration(restore_previous: bool) -> Result<crate::dto::WindowsShellIntegrationStatusDto, String> {
+    windows_shell_integration::disable(restore_previous)
 }
 
 pub fn shutdown() {

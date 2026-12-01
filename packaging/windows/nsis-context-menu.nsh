@@ -1,3 +1,5 @@
+!include "FileFunc.nsh"
+
 !define ZM_EXE_NAME "zmanager-desktop.exe"
 !define ZM_START_MENU_SHORTCUT "ZManager.lnk"
 !define ZM_DESKTOP_SHORTCUT "ZManager.lnk"
@@ -50,15 +52,24 @@
   WriteRegStr HKCU "Software\Classes\CLSID\${CLSID}" "" "${ZM_SHELL_EXTENSION_DESCRIPTION}"
   WriteRegStr HKCU "Software\Classes\CLSID\${CLSID}\InprocServer32" "" "$INSTDIR\${ZM_SHELL_EXTENSION_NAME}"
   WriteRegStr HKCU "Software\Classes\CLSID\${CLSID}\InprocServer32" "ThreadingModel" "Apartment"
-  ClearErrors
-  WriteRegStr HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}" "${ZM_SHELL_EXTENSION_DESCRIPTION}"
-  ClearErrors
+  ReadRegStr $R4 HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}"
+  ${If} $R4 == ""
+    ClearErrors
+    WriteRegStr HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}" "${ZM_SHELL_EXTENSION_DESCRIPTION}"
+    ${IfNot} ${Errors}
+      WriteRegDWORD HKCU "Software\ZManager\ShellIntegration\ApprovedEntries" "${CLSID}" 1
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
 !macroend
 
 !macro ZM_UNREGISTER_COM_CLASS CLSID
   DeleteRegKey HKCU "Software\Classes\CLSID\${CLSID}"
-  ClearErrors
-  DeleteRegValue HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}"
+  ReadRegDWORD $R4 HKCU "Software\ZManager\ShellIntegration\ApprovedEntries" "${CLSID}"
+  ${IfNot} ${Errors}
+    DeleteRegValue HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}"
+    DeleteRegValue HKCU "Software\ZManager\ShellIntegration\ApprovedEntries" "${CLSID}"
+  ${EndIf}
   ClearErrors
 !macroend
 
@@ -391,6 +402,97 @@ Var /GLOBAL ZM_PreviousShellActionRequestVersion
 Var /GLOBAL ZM_InstalledShellActionRequestVersion
 Var /GLOBAL ZM_ShellExtensionBackupCounter
 Var /GLOBAL ZM_UninstallShellExtensionWasLocked
+Var /GLOBAL ZM_ShellRegistrationOwnerPath
+Var /GLOBAL ZM_ShellRegistrationEnabled
+Var /GLOBAL ZM_ShellIntegrationMutex
+Var /GLOBAL ZM_PreviousOwnerRequestVersion
+Var /GLOBAL ZM_PreviousOwnerRestored
+
+!macro ZM_ACQUIRE_SHELL_INTEGRATION_MUTEX SUFFIX
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\ZManagerShellIntegration") p .r9'
+  StrCpy $ZM_ShellIntegrationMutex $9
+  System::Call 'kernel32::WaitForSingleObject(p $ZM_ShellIntegrationMutex, i 30000) i .r0'
+  IntCmp $0 0 zm_shell_mutex_acquired_${SUFFIX} zm_shell_mutex_check_abandoned_${SUFFIX} zm_shell_mutex_check_abandoned_${SUFFIX}
+zm_shell_mutex_check_abandoned_${SUFFIX}:
+  IntCmp $0 128 zm_shell_mutex_acquired_${SUFFIX} zm_shell_mutex_failed_${SUFFIX} zm_shell_mutex_failed_${SUFFIX}
+zm_shell_mutex_failed_${SUFFIX}:
+  System::Call 'kernel32::CloseHandle(p $ZM_ShellIntegrationMutex)'
+  Abort "Another ZManager shell-integration change is in progress. Retry after it finishes."
+zm_shell_mutex_acquired_${SUFFIX}:
+!macroend
+
+!macro ZM_RELEASE_SHELL_INTEGRATION_MUTEX
+  System::Call 'kernel32::ReleaseMutex(p $ZM_ShellIntegrationMutex)'
+  System::Call 'kernel32::CloseHandle(p $ZM_ShellIntegrationMutex)'
+!macroend
+
+; Classic registration is shared by every unpackaged ZManager copy. Read the
+; actual COM server path before touching any menu key. Missing registration is
+; available for a fresh install; a different path is left alone.
+!macro ZM_INSPECT_SHELL_REGISTRATION_OWNER SUFFIX
+  StrCpy $ZM_ShellRegistrationEnabled "0"
+  StrCpy $ZM_ShellRegistrationOwnerPath ""
+  ReadRegStr $ZM_ShellRegistrationOwnerPath HKCU "Software\Classes\CLSID\${ZM_CREATE_ROOT_CLSID}\InprocServer32" ""
+  ReadRegStr $R2 HKCU "Software\Classes\CLSID\${ZM_ARCHIVE_ROOT_CLSID}\InprocServer32" ""
+  ReadRegStr $R3 HKCU "Software\Classes\*\shellex\ContextMenuHandlers\${ZM_CLASSIC_CONTEXT_MENU_KEY}" ""
+  ReadRegStr $R4 HKCU "Software\Classes\Directory\shellex\ContextMenuHandlers\${ZM_CLASSIC_CONTEXT_MENU_KEY}" ""
+  ReadRegStr $R5 HKCU "Software\Classes\Folder\shellex\ContextMenuHandlers\${ZM_CLASSIC_CONTEXT_MENU_KEY}" ""
+  ReadRegStr $R6 HKCU "Software\Classes\Directory\Background\shell\${ZM_MENU_KEY}" "ExtendedSubCommandsKey"
+  ${If} $ZM_ShellRegistrationOwnerPath == ""
+  ${AndIf} $R2 == ""
+  ${AndIf} $R3 == ""
+  ${AndIf} $R4 == ""
+  ${AndIf} $R5 == ""
+  ${AndIf} $R6 == ""
+    StrCpy $ZM_ShellRegistrationEnabled "1"
+  ${Else}
+    ; A partial or mixed COM registration is unknown state. Never repair it by
+    ; silently overwriting values that could belong to another installation.
+    StrCmp $ZM_ShellRegistrationOwnerPath $R2 0 zm_shell_registration_owner_checked_${SUFFIX}
+    StrCmp $R3 "${ZM_CREATE_ROOT_CLSID}" 0 zm_shell_registration_owner_checked_${SUFFIX}
+    StrCmp $R4 "${ZM_CREATE_ROOT_CLSID}" 0 zm_shell_registration_owner_checked_${SUFFIX}
+    StrCmp $R5 "${ZM_CREATE_ROOT_CLSID}" 0 zm_shell_registration_owner_checked_${SUFFIX}
+    GetFullPathName $R0 "$INSTDIR\${ZM_SHELL_EXTENSION_NAME}"
+    GetFullPathName $R1 "$ZM_ShellRegistrationOwnerPath"
+    StrCmp $R0 $R1 0 zm_shell_registration_owner_checked_${SUFFIX}
+    StrCpy $ZM_ShellRegistrationEnabled "1"
+  zm_shell_registration_owner_checked_${SUFFIX}:
+  ${EndIf}
+!macroend
+
+!macro ZM_RECORD_SHELL_REGISTRATION_OWNER KIND
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "OwnerKind" "${KIND}"
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "OwnerExecutable" "$INSTDIR\${ZM_EXE_NAME}"
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "OwnerDll" "$INSTDIR\${ZM_SHELL_EXTENSION_NAME}"
+  WriteRegDWORD HKCU "Software\ZManager\ShellIntegration" "OwnerRequestVersion" ${ZM_SHELL_ACTION_REQUEST_VERSION}
+!macroend
+
+; Keep the registered menu definition in one NSIS macro so an explicit
+; installer takeover and a later owner restore write the same registry tree.
+!macro ZM_REGISTER_SHARED_SHELL_ENTRIES
+  !insertmacro ZM_UNREGISTER_RETIRED_SHELL_EXTENSION_CLASSES
+  !insertmacro ZM_REGISTER_SHELL_EXTENSION_CLASSES
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\*\shell" "CompressZip"
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\*\shell" "CompressCleanSource"
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\shell" "CompressZip"
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\shell" "CompressCleanSource"
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\Background\shell" "CompressZip"
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\Background\shell" "CompressCleanSource"
+  !insertmacro ZM_UNREGISTER_RETIRED_ARCHIVE_EXTENSION_VERBS
+  !insertmacro ZM_UNREGISTER_RETIRED_COMMANDSTORE_VERBS
+  !insertmacro ZM_UNREGISTER_ORDERED_SUBCOMMANDS
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\*\shell" "Compress"
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\shell" "Compress"
+  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\Background\shell" "Compress"
+  !insertmacro ZM_DELETE_CASCADE_MENU "Software\Classes\*\shell"
+  !insertmacro ZM_DELETE_CASCADE_MENU "Software\Classes\Directory\shell"
+  !insertmacro ZM_DELETE_CASCADE_MENU "Software\Classes\Directory\Background\shell"
+  !insertmacro ZM_REGISTER_CLASSIC_CONTEXT_MENU_HANDLER "*"
+  !insertmacro ZM_REGISTER_CLASSIC_CONTEXT_MENU_HANDLER "Directory"
+  !insertmacro ZM_REGISTER_CLASSIC_CONTEXT_MENU_HANDLER "Folder"
+  !insertmacro ZM_WRITE_BACKGROUND_CREATE_CASCADE_MENU "Software\Classes\Directory\Background\shell"
+  !insertmacro ZM_REGISTER_ARCHIVE_EXTENSIONS
+!macroend
 
 ; Clear all renamed handler images we can release. If any image may remain
 ; loaded, keep the compatibility marker until an explicit shell restart.
@@ -465,6 +567,7 @@ zm_shell_cleanup_find_next_uninstall_pending_${SUFFIX}:
   Goto zm_shell_cleanup_uninstall_pending_loop_${SUFFIX}
 zm_shell_cleanup_uninstall_pending_done_${SUFFIX}:
   FindClose $R0
+  StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_shell_cleanup_done_${SUFFIX}
   StrCmp $ZM_ShellExtensionWasLocked "1" zm_shell_cleanup_done_${SUFFIX}
   DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PendingLoadedRequestVersion"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "ZManagerShellCleanup"
@@ -553,6 +656,9 @@ zm_shell_extension_binary_write:
   IfFileExists "$INSTDIR\${ZM_SHELL_EXTENSION_NAME}" zm_shell_extension_binary_done
   Abort "Failed to install ${ZM_SHELL_EXTENSION_NAME}; the ZManager context menu would not work."
 zm_shell_extension_binary_done:
+  ; Installed/Pending request versions describe the active owner. Updating a
+  ; non-owner's local DLL must not rewrite another copy's live protocol state.
+  StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_shell_extension_skip_global_protocol_write
   WriteRegDWORD HKCU "Software\ZManager\ShellIntegration" "InstalledRequestVersion" ${ZM_SHELL_ACTION_REQUEST_VERSION}
   StrCmp $ZM_ShellExtensionWasLocked "1" zm_shell_extension_record_pending_protocol zm_shell_extension_clear_pending_protocol
 zm_shell_extension_record_pending_protocol:
@@ -561,6 +667,9 @@ zm_shell_extension_record_pending_protocol:
 zm_shell_extension_clear_pending_protocol:
   DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PendingLoadedRequestVersion"
 zm_shell_extension_protocol_recorded:
+  Goto zm_shell_extension_protocol_metadata_done
+zm_shell_extension_skip_global_protocol_write:
+zm_shell_extension_protocol_metadata_done:
 !macroend
 
 ; Existing handler requests inside the app's supported protocol range remain
@@ -658,32 +767,45 @@ FunctionEnd
   Call ZM_MIGRATE_DESKTOP_SHORTCUT
 
   SetOutPath "$INSTDIR"
+  !insertmacro ZM_ACQUIRE_SHELL_INTEGRATION_MUTEX INSTALL
+  !insertmacro ZM_INSPECT_SHELL_REGISTRATION_OWNER INSTALL
   !insertmacro ZM_INSTALL_SHELL_EXTENSION_BINARY
-  !insertmacro ZM_UNREGISTER_RETIRED_SHELL_EXTENSION_CLASSES
-  !insertmacro ZM_REGISTER_SHELL_EXTENSION_CLASSES
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\*\shell" "CompressZip"
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\*\shell" "CompressCleanSource"
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\shell" "CompressZip"
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\shell" "CompressCleanSource"
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\Background\shell" "CompressZip"
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\Background\shell" "CompressCleanSource"
-  !insertmacro ZM_UNREGISTER_RETIRED_ARCHIVE_EXTENSION_VERBS
-  !insertmacro ZM_UNREGISTER_RETIRED_COMMANDSTORE_VERBS
-  !insertmacro ZM_UNREGISTER_ORDERED_SUBCOMMANDS
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\*\shell" "Compress"
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\shell" "Compress"
-  !insertmacro ZM_DELETE_CONTEXT_VERB "Software\Classes\Directory\Background\shell" "Compress"
-  !insertmacro ZM_DELETE_CASCADE_MENU "Software\Classes\*\shell"
-  !insertmacro ZM_DELETE_CASCADE_MENU "Software\Classes\Directory\shell"
-  !insertmacro ZM_DELETE_CASCADE_MENU "Software\Classes\Directory\Background\shell"
-  !insertmacro ZM_REGISTER_CLASSIC_CONTEXT_MENU_HANDLER "*"
-  !insertmacro ZM_REGISTER_CLASSIC_CONTEXT_MENU_HANDLER "Directory"
-  !insertmacro ZM_REGISTER_CLASSIC_CONTEXT_MENU_HANDLER "Folder"
-  !insertmacro ZM_WRITE_BACKGROUND_CREATE_CASCADE_MENU "Software\Classes\Directory\Background\shell"
-  !insertmacro ZM_REGISTER_ARCHIVE_EXTENSIONS
+  StrCmp $ZM_ShellRegistrationEnabled "1" zm_postinstall_take_shell_owner
+  ; A silent install or a copy with an incomplete/unknown registration never
+  ; takes ownership. Interactive users can explicitly select this NSIS copy.
+  IfSilent zm_postinstall_preserve_shell_owner
+  StrCmp $ZM_ShellRegistrationOwnerPath "" zm_postinstall_preserve_shell_owner
+  ${GetParent} $ZM_ShellRegistrationOwnerPath $R0
+  IfFileExists "$R0\${ZM_EXE_NAME}" 0 zm_postinstall_preserve_shell_owner
+  IfFileExists "$ZM_ShellRegistrationOwnerPath" 0 zm_postinstall_preserve_shell_owner
+  MessageBox MB_YESNO|MB_ICONQUESTION "Another ZManager copy currently owns the Explorer menu:$\r$\n$R0$\r$\n$\r$\nSwitch the menu to this installed copy? The existing owner will be saved as the one-step fallback." IDYES zm_postinstall_save_previous_owner IDNO zm_postinstall_preserve_shell_owner
+zm_postinstall_save_previous_owner:
+  ReadRegStr $R1 HKCU "Software\ZManager\ShellIntegration" "OwnerKind"
+  ${If} $R1 == ""
+    StrCpy $R1 "portable"
+  ${EndIf}
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerKind" "$R1"
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerExecutable" "$R0\${ZM_EXE_NAME}"
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerDll" "$ZM_ShellRegistrationOwnerPath"
+  ReadRegDWORD $R2 HKCU "Software\ZManager\ShellIntegration" "OwnerRequestVersion"
+  IfErrors zm_postinstall_default_previous_protocol
+  Goto zm_postinstall_previous_protocol_ready
+zm_postinstall_default_previous_protocol:
+  StrCpy $R2 "1"
+zm_postinstall_previous_protocol_ready:
+  WriteRegDWORD HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerRequestVersion" $R2
+  StrCpy $ZM_ShellRegistrationEnabled "1"
+zm_postinstall_take_shell_owner:
+  !insertmacro ZM_REGISTER_SHARED_SHELL_ENTRIES
+  !insertmacro ZM_RECORD_SHELL_REGISTRATION_OWNER "installer"
   !insertmacro ZM_REFRESH_SHELL_ASSOCIATIONS
   ; Last, so an incompatible loaded handler is refreshed only after registration.
   !insertmacro ZM_RESTART_EXPLORER_IF_INCOMPATIBLE
+  Goto zm_postinstall_shell_owner_done
+zm_postinstall_preserve_shell_owner:
+  DetailPrint "Another ZManager copy owns Explorer integration; its registration was preserved."
+zm_postinstall_shell_owner_done:
+  !insertmacro ZM_RELEASE_SHELL_INTEGRATION_MUTEX
 !macroend
 
 !macro ZM_DELETE_OR_SCHEDULE_LOCKED_FILE PATH SUFFIX
@@ -725,6 +847,12 @@ zm_uninstall_read_pending_version:
   IfErrors 0 zm_uninstall_versions_ready
   StrCpy $ZM_PreviousShellActionRequestVersion "0"
 zm_uninstall_versions_ready:
+  !insertmacro ZM_ACQUIRE_SHELL_INTEGRATION_MUTEX UNINSTALL
+  !insertmacro ZM_INSPECT_SHELL_REGISTRATION_OWNER UNINSTALL
+  StrCpy $ZM_PreviousOwnerRestored "0"
+  ; Shared registration is removed only when the live COM server still points
+  ; into this NSIS installation. The DLL cleanup below remains installation-local.
+  StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_uninstall_preserve_shared_shell_owner
   !insertmacro ZM_UNREGISTER_CLASSIC_CONTEXT_MENU_HANDLER "*"
   !insertmacro ZM_UNREGISTER_CLASSIC_CONTEXT_MENU_HANDLER "Directory"
   !insertmacro ZM_UNREGISTER_CLASSIC_CONTEXT_MENU_HANDLER "Folder"
@@ -745,7 +873,43 @@ zm_uninstall_versions_ready:
   !insertmacro ZM_UNREGISTER_RETIRED_SHELL_EXTENSION_CLASSES
   !insertmacro ZM_UNREGISTER_RETIRED_COMMANDSTORE_VERBS
   !insertmacro ZM_UNREGISTER_SHELL_EXTENSION_CLASSES
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "OwnerKind"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "OwnerExecutable"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "OwnerDll"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "OwnerRequestVersion"
+  ReadRegStr $R6 HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerDll"
+  ReadRegStr $R7 HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerExecutable"
+  IfFileExists "$R6" 0 zm_uninstall_no_previous_owner
+  IfFileExists "$R7" 0 zm_uninstall_no_previous_owner
+  ReadRegDWORD $ZM_PreviousOwnerRequestVersion HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerRequestVersion"
+  IfErrors zm_uninstall_no_previous_owner
+  Push $INSTDIR
+  ${GetParent} $R7 $INSTDIR
+  !insertmacro ZM_REGISTER_SHARED_SHELL_ENTRIES
+  Pop $INSTDIR
+  ReadRegStr $R1 HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerKind"
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "OwnerKind" "$R1"
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "OwnerExecutable" "$R7"
+  WriteRegStr HKCU "Software\ZManager\ShellIntegration" "OwnerDll" "$R6"
+  WriteRegDWORD HKCU "Software\ZManager\ShellIntegration" "OwnerRequestVersion" $ZM_PreviousOwnerRequestVersion
+  StrCpy $ZM_PreviousOwnerRestored "1"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerKind"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerExecutable"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerDll"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerRequestVersion"
   !insertmacro ZM_REFRESH_SHELL_ASSOCIATIONS
+  Goto zm_uninstall_fallback_restored
+zm_uninstall_no_previous_owner:
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerKind"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerExecutable"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerDll"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerRequestVersion"
+  !insertmacro ZM_REFRESH_SHELL_ASSOCIATIONS
+zm_uninstall_fallback_restored:
+  Goto zm_uninstall_shared_shell_owner_done
+zm_uninstall_preserve_shared_shell_owner:
+  DetailPrint "Another ZManager copy owns Explorer integration; its registration was preserved."
+zm_uninstall_shared_shell_owner_done:
   ; Like 7-Zip, try immediate removal first and queue a locked image for the
   ; next reboot. MoveFileEx does not set NSIS's reboot-required flag, so this
   ; never prompts the user to restart just to finish uninstalling.
@@ -759,8 +923,11 @@ zm_uninstall_old_image_loop:
   Goto zm_uninstall_old_image_loop
 zm_uninstall_old_images_done:
   FindClose $R0
+  StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_uninstall_shell_protocol_done
   StrCmp $ZM_UninstallShellExtensionWasLocked "1" zm_uninstall_preserve_shell_protocol zm_uninstall_delete_shell_protocol
 zm_uninstall_preserve_shell_protocol:
+  StrCmp $ZM_PreviousOwnerRestored "1" 0 +2
+  WriteRegDWORD HKCU "Software\ZManager\ShellIntegration" "InstalledRequestVersion" $ZM_PreviousOwnerRequestVersion
   IntCmp $ZM_PreviousShellActionRequestVersion 0 zm_uninstall_seed_shell_protocol zm_uninstall_write_pending_shell_protocol zm_uninstall_write_pending_shell_protocol
 zm_uninstall_seed_shell_protocol:
   StrCpy $ZM_PreviousShellActionRequestVersion $ZM_InstalledShellActionRequestVersion
@@ -768,8 +935,14 @@ zm_uninstall_write_pending_shell_protocol:
   WriteRegDWORD HKCU "Software\ZManager\ShellIntegration" "PendingLoadedRequestVersion" $ZM_PreviousShellActionRequestVersion
   Goto zm_uninstall_shell_protocol_done
 zm_uninstall_delete_shell_protocol:
-  DeleteRegKey HKCU "Software\ZManager\ShellIntegration"
+  StrCmp $ZM_PreviousOwnerRestored "1" zm_uninstall_keep_restored_owner_metadata
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "InstalledRequestVersion"
+  DeleteRegValue HKCU "Software\ZManager\ShellIntegration" "PendingLoadedRequestVersion"
+  Goto zm_uninstall_shell_protocol_done
+zm_uninstall_keep_restored_owner_metadata:
+  WriteRegDWORD HKCU "Software\ZManager\ShellIntegration" "InstalledRequestVersion" $ZM_PreviousOwnerRequestVersion
 zm_uninstall_shell_protocol_done:
+  !insertmacro ZM_RELEASE_SHELL_INTEGRATION_MUTEX
   ClearErrors
 !macroend
 

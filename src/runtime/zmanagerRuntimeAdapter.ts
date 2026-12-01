@@ -250,6 +250,7 @@ import {
   type ZManagerReactSnapshot,
 } from "../ui/react/appRuntime";
 import type { LocalSendIncomingTransferSnapshot } from "../app/controllers/localSendIncomingTransfer";
+import type { WindowsShellIntegrationStatus } from "../api/types";
 import {
   uniqueQuickActionPaths,
   quickCreateDestination,
@@ -270,6 +271,9 @@ import {
   fetchDiagnosticLogInfo,
   fetchQuickActionStartupState,
   fetchSystemFileIcons,
+  fetchWindowsShellIntegrationStatus,
+  enableWindowsShellIntegration,
+  disableWindowsShellIntegration,
   enqueueShare,
   getShareQueue,
   setShareReceiver,
@@ -499,6 +503,8 @@ const extractWorkspace = createExtractWorkspace();
 const accountWorkspace = createAccountWorkspace();
 let displayContext = createDisplayContext(appPreferences.locale);
 let preferencesDialogDraft: AppPreferences | null = null;
+let windowsShellIntegrationStatus: WindowsShellIntegrationStatus | null = null;
+let windowsShellIntegrationError: string | null = null;
 let systemIconDataUrls = new Map<string, string | null>();
 let cachedSystemIconsSnapshot: Record<string, string | null> = {};
 
@@ -2184,6 +2190,8 @@ function createCurrentReactSnapshot(): ZManagerReactSnapshot {
       isDesktop: isDesktopRuntime(),
       isMacOs: isMacOsFromContract(),
       isLocalSendAvailable: isLocalSendAvailableFromContract(),
+      windowsShellIntegration: windowsShellIntegrationStatus,
+      windowsShellIntegrationError,
     },
     dialog: reactDialogSnapshot,
   });
@@ -2262,6 +2270,7 @@ function handleReactDialogIntent(intent: ZManagerDialogIntent) {
       break;
     case "preferences":
       openPreferencesDialog();
+      void refreshWindowsShellIntegrationStatus();
       break;
     case "about":
       openAboutDialog();
@@ -2329,6 +2338,15 @@ function handleReactDialogIntent(intent: ZManagerDialogIntent) {
       break;
     case "defaultHandlersRefresh":
       void defaultHandlerController.refresh();
+      break;
+    case "windowsShellIntegrationRefresh":
+      void refreshWindowsShellIntegrationStatus();
+      break;
+    case "windowsShellIntegrationEnable":
+      void changeWindowsShellIntegrationOwner(() => enableWindowsShellIntegration(intent.takeOver));
+      break;
+    case "windowsShellIntegrationDisable":
+      void changeWindowsShellIntegrationOwner(() => disableWindowsShellIntegration(intent.restorePrevious));
       break;
     case "defaultHandlersSet":
       void defaultHandlerController.set();
@@ -3587,6 +3605,28 @@ function currentAboutDialogSnapshot(): Extract<ZManagerDialogSnapshot, { kind: "
 
 function openAboutDialog() {
   setReactDialogSnapshot(currentAboutDialogSnapshot());
+}
+
+async function refreshWindowsShellIntegrationStatus(): Promise<void> {
+  try {
+    windowsShellIntegrationStatus = await fetchWindowsShellIntegrationStatus();
+    windowsShellIntegrationError = null;
+  } catch (error) {
+    windowsShellIntegrationError = String(error);
+  }
+  publishReactSnapshot();
+}
+
+async function changeWindowsShellIntegrationOwner(
+  operation: () => Promise<WindowsShellIntegrationStatus>,
+): Promise<void> {
+  try {
+    windowsShellIntegrationStatus = await operation();
+    windowsShellIntegrationError = null;
+  } catch (error) {
+    windowsShellIntegrationError = String(error);
+  }
+  publishReactSnapshot();
 }
 
 function refreshAboutDialogSnapshot() {

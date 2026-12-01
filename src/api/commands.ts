@@ -77,6 +77,7 @@ import type {
   ShareRegistrySnapshot,
   ShellIntegrationSettingsTarget,
   ShellIntegrationSetup,
+  WindowsShellIntegrationStatus,
 } from "./types";
 
 export async function fetchAccountSnapshot(): Promise<AccountSnapshotDto> {
@@ -483,4 +484,16 @@ export async function fetchShellIntegrationSetup(): Promise<ShellIntegrationSetu
 
 export async function openShellIntegrationSettings(target: ShellIntegrationSettingsTarget): Promise<void> {
   return invoke<void>("open_shell_integration_settings", { target });
+}
+
+export async function fetchWindowsShellIntegrationStatus(): Promise<WindowsShellIntegrationStatus> {
+  return invoke<WindowsShellIntegrationStatus>("windows_shell_integration_status");
+}
+
+export async function enableWindowsShellIntegration(takeOver: boolean): Promise<WindowsShellIntegrationStatus> {
+  return invoke<WindowsShellIntegrationStatus>("enable_windows_shell_integration", { takeOver });
+}
+
+export async function disableWindowsShellIntegration(restorePrevious: boolean): Promise<WindowsShellIntegrationStatus> {
+  return invoke<WindowsShellIntegrationStatus>("disable_windows_shell_integration", { restorePrevious });
 }

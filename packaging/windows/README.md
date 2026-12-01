@@ -26,6 +26,21 @@ The registration mirrors what 7-Zip's `DllRegisterServer` writes:
   `shellex\ContextMenuHandlers\ZManager` pointing at that CLSID. `Drive` is
   deliberately left out, exactly as 7-Zip leaves it out.
 
+Unpackaged NSIS and portable builds share one current-user registration. The NSIS
+hook reads both live root COM server paths under a per-user-session mutex. A fresh
+or unattended install leaves a different owner untouched. An interactive install
+can explicitly take ownership and save the prior executable, DLL, kind and shell
+request protocol as a one-step fallback. Uninstall restores that fallback when
+both files remain available; otherwise it clears the ZManager registration.
+Mixed or inconsistent registrations are preserved. Non-owner installs and
+uninstalls do not rewrite the active owner's shell protocol markers. These NSIS
+fallbacks are not yet protected by a versioned write-ahead journal.
+
+The architecture-matched portable ZIP includes `zmanager-desktop.exe` and
+`zmanager-shell-extension.dll` side by side. Its DLL is not self-registering and
+portable ownership controls are still being implemented, so the ZIP packaging
+alone does not enable Explorer integration.
+
 Explorer can keep a handler DLL loaded for the lifetime of the process.
 `ZM_INSTALL_SHELL_EXTENSION_BINARY` tries to delete the current file first; if
 that fails, it renames the DLL aside (same-directory rename works for a mapped
@@ -155,7 +170,7 @@ check. No reboot is forced or prompted.
 The release workflow can also build an unsigned MSIX for Microsoft Store
 submission. Microsoft signs the package after Store certification. This is a
 separate distribution artifact: GitHub's existing NSIS installer and portable
-EXE still need their own signatures for trusted direct downloads.
+ZIP still need their own signatures for trusted direct downloads.
 
 To enable the MSIX artifact, reserve the app name in Partner Center and add these
 repository Actions variables using the exact values from **Product identity**:
@@ -170,8 +185,9 @@ app's Partner Center submission; this workflow does not publish to the Store.
 The packages are deliberately unsigned because Store submission replaces the
 package signature. Direct-download MSIX distribution would require signing them
 with a trusted certificate.
-Windows releases include two EXE sets: the plain product names use the local
-profile, and names containing `full` use the online profile. The Store MSIX is
+Windows releases include installer EXEs, explicitly labeled standalone EXEs,
+and portable ZIPs containing the app and matching shell DLL. The plain product
+names use the local profile, and names containing `full` use the online profile. The Store MSIX is
 built only from the local profile. The online-profile staging smoke test uses
 the online build and does not replace the release artifact.
 

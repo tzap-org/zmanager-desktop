@@ -46,6 +46,7 @@ def load_nautilus_extension():
         Menu=FakeMenu,
         MenuItem=FakeMenuItem,
         MenuProvider=FakeMenuProvider,
+        FileInfo=object,
     )
 
     gi = types.ModuleType("gi")

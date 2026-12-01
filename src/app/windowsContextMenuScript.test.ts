@@ -37,6 +37,62 @@ function registeredArchiveExtensions(macroName: string): string[] {
 }
 
 describe("Windows context menu installer hook", () => {
+  it("preserves shared registration when another or unknown ZManager copy owns it", () => {
+    const ownerInspectionStart = script.indexOf(
+      "!macro ZM_INSPECT_SHELL_REGISTRATION_OWNER",
+    );
+    const ownerInspectionEnd = script.indexOf("!macroend", ownerInspectionStart);
+    const ownerInspection = script.slice(ownerInspectionStart, ownerInspectionEnd);
+    expect(ownerInspection).toContain(
+      'ReadRegStr $ZM_ShellRegistrationOwnerPath HKCU "Software\\Classes\\CLSID\\${ZM_CREATE_ROOT_CLSID}\\InprocServer32" ""',
+    );
+    expect(ownerInspection).toContain(
+      'ReadRegStr $R2 HKCU "Software\\Classes\\CLSID\\${ZM_ARCHIVE_ROOT_CLSID}\\InprocServer32" ""',
+    );
+    expect(ownerInspection).toContain(
+      'ReadRegStr $R3 HKCU "Software\\Classes\\*\\shellex\\ContextMenuHandlers\\${ZM_CLASSIC_CONTEXT_MENU_KEY}" ""',
+    );
+    expect(ownerInspection).toContain(
+      'ReadRegStr $R6 HKCU "Software\\Classes\\Directory\\Background\\shell\\${ZM_MENU_KEY}" "ExtendedSubCommandsKey"',
+    );
+    expect(ownerInspection).toContain("GetFullPathName $R0");
+    expect(ownerInspection).toContain("GetFullPathName $R1");
+    expect(ownerInspection).toContain('StrCpy $ZM_ShellRegistrationEnabled "0"');
+    expect(ownerInspection).toContain('StrCpy $ZM_ShellRegistrationEnabled "1"');
+
+    const postInstallStart = script.indexOf("!macro NSIS_HOOK_POSTINSTALL");
+    const postInstall = script.slice(postInstallStart, script.indexOf("!macroend", postInstallStart));
+    expect(postInstall).toContain("!insertmacro ZM_ACQUIRE_SHELL_INTEGRATION_MUTEX INSTALL");
+    expect(postInstall).toContain('StrCmp $ZM_ShellRegistrationEnabled "1" zm_postinstall_take_shell_owner');
+    expect(postInstall).toContain("IfSilent zm_postinstall_preserve_shell_owner");
+    expect(postInstall).toContain("MessageBox MB_YESNO|MB_ICONQUESTION");
+    expect(postInstall).toContain('"PreviousOwnerDll"');
+    expect(postInstall).toContain('"PreviousOwnerRequestVersion"');
+    expect(postInstall).toContain("!insertmacro ZM_REGISTER_SHARED_SHELL_ENTRIES");
+    expect(postInstall).toContain("Another ZManager copy owns Explorer integration; its registration was preserved.");
+    expect(postInstall).toContain("!insertmacro ZM_RECORD_SHELL_REGISTRATION_OWNER \"installer\"");
+
+    const preUninstallStart = script.indexOf("!macro NSIS_HOOK_PREUNINSTALL");
+    const preUninstall = script.slice(preUninstallStart, script.indexOf("!macroend", preUninstallStart));
+    expect(preUninstall).toContain("!insertmacro ZM_ACQUIRE_SHELL_INTEGRATION_MUTEX UNINSTALL");
+    expect(preUninstall).toContain('StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_uninstall_preserve_shared_shell_owner');
+    expect(preUninstall).toContain("!insertmacro ZM_REGISTER_SHARED_SHELL_ENTRIES");
+    expect(preUninstall).toContain("zm_uninstall_keep_restored_owner_metadata");
+    expect(preUninstall).toContain('!insertmacro ZM_DELETE_OR_SCHEDULE_LOCKED_FILE "$INSTDIR\\${ZM_SHELL_EXTENSION_NAME}" CURRENT');
+    expect(preUninstall).toContain("Another ZManager copy owns Explorer integration; its registration was preserved.");
+
+    const registrationStart = script.indexOf("!macro ZM_REGISTER_COM_CLASS");
+    const registration = script.slice(registrationStart, script.indexOf("!macroend", registrationStart));
+    expect(registration).toContain('ReadRegStr $R4 HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}"');
+    expect(registration).toContain("${If} $R4 == \"\"");
+    const unregistrationStart = script.indexOf("!macro ZM_UNREGISTER_COM_CLASS");
+    const unregistration = script.slice(unregistrationStart, script.indexOf("!macroend", unregistrationStart));
+    expect(unregistration).toContain('ReadRegDWORD $R4 HKCU "Software\\ZManager\\ShellIntegration\\ApprovedEntries" "${CLSID}"');
+
+    expect(script).toContain('StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_shell_extension_skip_global_protocol_write');
+    expect(script).toContain('StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_shell_cleanup_done_${SUFFIX}');
+  });
+
   it("registers the selected-item handler using the classic 7-Zip shell-extension contract", () => {
     const handlerMacroStart = script.indexOf("!macro ZM_REGISTER_CLASSIC_CONTEXT_MENU_HANDLER");
     const handlerMacroEnd = script.indexOf("!macroend", handlerMacroStart);

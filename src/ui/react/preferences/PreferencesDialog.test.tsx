@@ -32,6 +32,73 @@ describe("React preferences dialog", () => {
     expect(html).toContain('id="preferences-save"');
   });
 
+  it("shows opt-in Explorer integration controls when the backend supports them", () => {
+    const initial = createInitialZManagerReactSnapshot();
+    const snapshot = preferencesSnapshot();
+    const actions = { ...noopZManagerReactActions, handleDialogIntent: vi.fn() };
+    const store = createZManagerAppStore(createZManagerReactSnapshot({
+      ...snapshot,
+      runtime: {
+        ...initial.runtime,
+        isDesktop: true,
+        windowsShellIntegration: {
+          state: "disabled",
+          currentExecutable: "C:/portable/zmanager-desktop.exe",
+          currentDll: "C:/portable/zmanager-shell-extension.dll",
+          registeredExecutable: null,
+          registeredDll: null,
+          ownerKind: null,
+          previousOwnerExecutable: null,
+          explorerRefreshMayBePending: false,
+          detail: null,
+        },
+      },
+    }), actions);
+    const rendered = render(createElement(
+      ZManagerAppRuntimeProvider,
+      { store },
+      createElement(PreferencesDialog),
+    ));
+
+    expect(screen.getByRole("button", { name: "Explorer menu" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Explorer menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enable for this copy" }));
+    expect(actions.handleDialogIntent).toHaveBeenCalledWith({
+      type: "windowsShellIntegrationEnable",
+      takeOver: false,
+    });
+    rendered.unmount();
+  });
+
+  it("hides Explorer integration when the backend reports it unsupported", () => {
+    const initial = createInitialZManagerReactSnapshot();
+    const store = createZManagerAppStore(createZManagerReactSnapshot({
+      ...preferencesSnapshot(),
+      runtime: {
+        ...initial.runtime,
+        windowsShellIntegration: {
+          state: "unsupported",
+          currentExecutable: "",
+          currentDll: "",
+          registeredExecutable: null,
+          registeredDll: null,
+          ownerKind: null,
+          previousOwnerExecutable: null,
+          explorerRefreshMayBePending: false,
+          detail: null,
+        },
+      },
+    }), noopZManagerReactActions);
+    const rendered = render(createElement(
+      ZManagerAppRuntimeProvider,
+      { store },
+      createElement(PreferencesDialog),
+    ));
+
+    expect(screen.queryByRole("button", { name: "Explorer menu" })).not.toBeInTheDocument();
+    rendered.unmount();
+  });
+
   it("offers all overwrite policies as the default extraction preference", () => {
     const store = createZManagerAppStore(preferencesSnapshot(), noopZManagerReactActions);
     const rendered = render(

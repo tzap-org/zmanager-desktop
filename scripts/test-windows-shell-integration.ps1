@@ -75,13 +75,37 @@ if (-not $nsis.Contains('shellex\ContextMenuHandlers\${ZM_CLASSIC_CONTEXT_MENU_K
     throw "Selected-item quick actions are not registered through the classic ContextMenuHandlers contract for *, Directory and Folder."
 }
 
+$ownerGuard = [regex]::Match($nsis, '(?s)!macro ZM_INSPECT_SHELL_REGISTRATION_OWNER.*?!macroend').Value
+$postInstallHook = [regex]::Match($nsis, '(?s)!macro NSIS_HOOK_POSTINSTALL(.*?)!macroend').Groups[1].Value
+if (-not $nsis.Contains('CreateMutexW(p 0, i 0, w "Local\ZManagerShellIntegration") p .r9') -or
+    -not $nsis.Contains('StrCpy $ZM_ShellIntegrationMutex $9') -or
+    -not $nsis.Contains('WaitForSingleObject(p $ZM_ShellIntegrationMutex, i 30000)') -or
+    -not $ownerGuard.Contains('CLSID\${ZM_CREATE_ROOT_CLSID}\InprocServer32') -or
+    -not $ownerGuard.Contains('CLSID\${ZM_ARCHIVE_ROOT_CLSID}\InprocServer32') -or
+    -not $ownerGuard.Contains('Directory\shellex\ContextMenuHandlers\${ZM_CLASSIC_CONTEXT_MENU_KEY}') -or
+    -not $postInstallHook.Contains('StrCmp $ZM_ShellRegistrationEnabled "1" zm_postinstall_take_shell_owner') -or
+    -not $postInstallHook.Contains('MessageBox MB_YESNO|MB_ICONQUESTION') -or
+    -not $postInstallHook.Contains('WriteRegStr HKCU "Software\ZManager\ShellIntegration" "PreviousOwnerDll"') -or
+    -not $postInstallHook.Contains('IfSilent zm_postinstall_preserve_shell_owner') -or
+    -not $postInstallHook.Contains('zm_postinstall_take_shell_owner') -or
+    -not $preUninstallHook.Contains('ZM_REGISTER_SHARED_SHELL_ENTRIES') -or
+    -not $preUninstallHook.Contains('PreviousOwnerRequestVersion') -or
+    -not $preUninstallHook.Contains('zm_uninstall_keep_restored_owner_metadata') -or
+    -not $nsis.Contains('StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_shell_extension_skip_global_protocol_write') -or
+    -not $nsis.Contains('StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_shell_cleanup_done_${SUFFIX}') -or
+    -not $preUninstallHook.Contains('StrCmp $ZM_ShellRegistrationEnabled "1" 0 zm_uninstall_preserve_shared_shell_owner') -or
+    -not $preUninstallHook.Contains('!insertmacro ZM_DELETE_OR_SCHEDULE_LOCKED_FILE "$INSTDIR\${ZM_SHELL_EXTENSION_NAME}" CURRENT')) {
+    throw "NSIS must serialize shared registration changes and preserve another or inconsistent owner's registrations while cleaning its own DLL files."
+}
+
 # 7-Zip's DllRegisterServer writes the class friendly name, the in-process
 # server, the Apartment threading model, and the Approved shell-extension entry.
 foreach ($registration in @(
     'WriteRegStr HKCU "Software\Classes\CLSID\${CLSID}" "" "${ZM_SHELL_EXTENSION_DESCRIPTION}"',
     'WriteRegStr HKCU "Software\Classes\CLSID\${CLSID}\InprocServer32" "" "$INSTDIR\${ZM_SHELL_EXTENSION_NAME}"',
     'WriteRegStr HKCU "Software\Classes\CLSID\${CLSID}\InprocServer32" "ThreadingModel" "Apartment"',
-    'WriteRegStr HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}" "${ZM_SHELL_EXTENSION_DESCRIPTION}"'
+    'WriteRegStr HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}" "${ZM_SHELL_EXTENSION_DESCRIPTION}"',
+    'ReadRegStr $R4 HKLM "${ZM_APPROVED_SHELL_EXTENSIONS_KEY}" "${CLSID}"'
 )) {
     if (-not $nsis.Contains($registration)) {
         throw "The shell extension COM class registration is missing: $registration"
@@ -161,6 +185,11 @@ if (-not $nsis.Contains('SHCNF_FLUSHNOWAIT (0x2000)') -or
     throw "The silent installer must not block indefinitely while notifying Explorer about association changes."
 }
 
+if (-not $nsis.Contains('Software\ZManager\ShellIntegration\ApprovedEntries') -or
+    -not $nsis.Contains('ReadRegDWORD $R4 HKCU "Software\ZManager\ShellIntegration\ApprovedEntries" "${CLSID}"')) {
+    throw "The installer must preserve pre-existing machine-wide Approved values it did not create."
+}
+
 # The developer loop verifies the result of that install.
 $refreshScript = Join-Path $repoRoot "scripts\refresh-windows-shell-extension.ps1"
 if (-not (Test-Path $refreshScript)) {
@@ -222,6 +251,12 @@ if (-not $static.Contains('Assert-ZManagerExecutableIsNotRunning') -or
     -not $static.Contains('InstallerTimeoutSeconds')) {
     throw "The Windows build installer must reject a running target and provide bounded, visible install progress."
 }
+
+$portablePackageTest = Join-Path $PSScriptRoot "test-windows-portable-package.ps1"
+if (-not (Test-Path -LiteralPath $portablePackageTest -PathType Leaf)) {
+    throw "Windows portable package test is missing."
+}
+& $portablePackageTest
 
 if (-not (Test-Path $extensionArtifact)) {
     throw "Windows shell extension artifact is missing: $extensionArtifact"

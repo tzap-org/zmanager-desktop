@@ -995,3 +995,5 @@ export type ShellIntegrationSetup = {
   complete: boolean;
   steps: ShellIntegrationSetupStep[];
 };
+
+export type { WindowsShellIntegrationStatus } from "../app/windowsShellIntegration";

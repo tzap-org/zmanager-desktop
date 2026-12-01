@@ -18,6 +18,17 @@ const COMMAND_WRAPPERS = [
     args: { target: "finderSync" },
     call: () => api.openShellIntegrationSettings("finderSync"),
   },
+  { command: "windows_shell_integration_status", call: () => api.fetchWindowsShellIntegrationStatus() },
+  {
+    command: "enable_windows_shell_integration",
+    args: { takeOver: true },
+    call: () => api.enableWindowsShellIntegration(true),
+  },
+  {
+    command: "disable_windows_shell_integration",
+    args: { restorePrevious: true },
+    call: () => api.disableWindowsShellIntegration(true),
+  },
   {
     command: "system_file_icons",
     request: { entries: [{ key: "root", path: "C:/demo/root.txt", isDirectory: false }] },
