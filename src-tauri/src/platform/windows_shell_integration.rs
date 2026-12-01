@@ -197,15 +197,14 @@ mod native {
 
     fn known_actions() -> Vec<Action> {
         let manifest: Manifest = serde_json::from_str(SHELL_ACTIONS).expect("shell action manifest is validated at build time");
-        let mut actions =
-            manifest
-                .actions
-                .into_iter()
-                .filter(|action| {
-                    action.context_menu_contexts.iter().any(|context| context == "container")
-                        && action.native_surfaces.iter().any(|surface| surface == "windowsExplorer")
-                })
-                .collect::<Vec<_>>();
+        let mut actions = manifest
+            .actions
+            .into_iter()
+            .filter(|action| {
+                action.context_menu_contexts.iter().any(|context| context == "container")
+                    && action.native_surfaces.iter().any(|surface| surface == "windowsExplorer")
+            })
+            .collect::<Vec<_>>();
         actions.sort_by_key(|action| action.context_menu_order.unwrap_or(u32::MAX));
         actions
     }

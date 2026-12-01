@@ -561,6 +561,14 @@ fn start_create_internal_with_resolver(
             let mut resolved_tzap = match resolve_tzap() {
                 Ok(resolved) => resolved,
                 Err(error) => {
+                    record_job_diagnostic_outcome(
+                        diagnostics_for_worker_lifecycle.as_ref(),
+                        &registry_for_thread,
+                        &job_id,
+                        "create",
+                        kind_for_thread,
+                        Err(&error),
+                    );
                     registry_for_thread.emit_direct_event(&job_id, JobEventDto::failed_from_command_error(kind_for_thread, error));
                     return;
                 }
@@ -574,13 +582,17 @@ fn start_create_internal_with_resolver(
                     match read_recipient_public_key_der(&path) {
                         Ok(public_key) => public_keys.push(public_key),
                         Err(error) => {
-                            registry_for_thread.emit_direct_event(
+                            let command_error =
+                                CommandErrorDto::new("account_recipient_certificate_invalid", error, None::<String>, ErrorSeverityDto::Error, false);
+                            record_job_diagnostic_outcome(
+                                diagnostics_for_worker_lifecycle.as_ref(),
+                                &registry_for_thread,
                                 &job_id,
-                                JobEventDto::failed_from_command_error(
-                                    kind_for_thread,
-                                    CommandErrorDto::new("account_recipient_certificate_invalid", error, None::<String>, ErrorSeverityDto::Error, false),
-                                ),
+                                "create",
+                                kind_for_thread,
+                                Err(&command_error),
                             );
+                            registry_for_thread.emit_direct_event(&job_id, JobEventDto::failed_from_command_error(kind_for_thread, command_error));
                             return;
                         }
                     }
@@ -667,11 +679,34 @@ fn start_create_internal_with_resolver(
                         written_bytes: report.written_bytes,
                         warnings: report.warnings,
                     })
-                    .map_err(crate::platform::archive_error::map_engine_error);
+                    .map_err(|error| {
+                        record_archive_error_context(diagnostics_for_worker_lifecycle.as_ref(), &job_id, "create", kind_for_thread, &error);
+                        crate::platform::archive_error::map_engine_error(error)
+                    });
 
             match result {
-                Ok(summary) => complete_job_if_needed(&registry_for_thread, &job_id, kind_for_thread, summary),
+                Ok(summary) => {
+                    if summary.partial || summary.skipped_entries.unwrap_or_default() > 0 || !summary.warnings.is_empty() {
+                        record_job_diagnostic_outcome(
+                            diagnostics_for_worker_lifecycle.as_ref(),
+                            &registry_for_thread,
+                            &job_id,
+                            "create",
+                            kind_for_thread,
+                            Ok(&summary),
+                        );
+                    }
+                    complete_job_if_needed(&registry_for_thread, &job_id, kind_for_thread, summary)
+                }
                 Err(error) => {
+                    record_job_diagnostic_outcome(
+                        diagnostics_for_worker_lifecycle.as_ref(),
+                        &registry_for_thread,
+                        &job_id,
+                        "create",
+                        kind_for_thread,
+                        Err(&error),
+                    );
                     registry_for_thread.emit_direct_event(&job_id, JobEventDto::failed_from_command_error(kind_for_thread, error));
                 }
             }
@@ -690,19 +725,15 @@ fn start_create_internal_with_resolver(
             if let Some(diagnostics) = diagnostics_for_worker_lifecycle.as_ref() {
                 let _ = diagnostics.record("create", "workerPanicked", crate::diagnostics::fields([("message", serde_json::json!(panic_message))]));
             }
-            registry_for_thread.emit_direct_event(
-                &job_id,
-                JobEventDto::failed_from_command_error(
-                    kind_for_thread,
-                    CommandErrorDto::new(
-                        "archive_worker_panicked",
-                        format!("Archive worker terminated unexpectedly: {panic_message}"),
-                        None::<String>,
-                        ErrorSeverityDto::Error,
-                        false,
-                    ),
-                ),
+            let error = CommandErrorDto::new(
+                "archive_worker_panicked",
+                format!("Archive worker terminated unexpectedly: {panic_message}"),
+                None::<String>,
+                ErrorSeverityDto::Error,
+                false,
             );
+            record_job_diagnostic_outcome(diagnostics_for_worker_lifecycle.as_ref(), &registry_for_thread, &job_id, "create", kind_for_thread, Err(&error));
+            registry_for_thread.emit_direct_event(&job_id, JobEventDto::failed_from_command_error(kind_for_thread, error));
         }
     });
 
@@ -1089,24 +1120,28 @@ fn start_extract_internal_with_origin_and_spawner(
             &token,
             &mut sink,
             kind,
+            diagnostics.as_ref(),
             app_for_thread,
             request_locale,
         );
 
         match result {
             Ok(summary) => {
+                if summary.partial || summary.skipped_entries.unwrap_or_default() > 0 || !summary.warnings.is_empty() {
+                    record_job_diagnostic_outcome(diagnostics.as_ref(), &registry_for_thread, &job_id, "extract", kind, Ok(&summary));
+                }
                 complete_job_if_needed(&registry_for_thread, &job_id, kind, summary);
             }
             Err(error) => {
                 if let Some(diagnostics) = &diagnostics {
+                    record_job_diagnostic_outcome(Some(diagnostics), &registry_for_thread, &job_id, "extract", kind, Err(&error));
                     let _ = diagnostics.record(
                         "extract",
-                        "jobFailed",
+                        "jobFailurePolicy",
                         crate::diagnostics::fields([
                             ("jobKind", serde_json::json!(kind)),
                             ("overwrite", serde_json::json!(overwrite)),
                             ("destinationCollisionStrategy", serde_json::json!(request.destination_collision_strategy)),
-                            ("code", serde_json::json!(error.code)),
                         ]),
                     );
                 }
@@ -1593,6 +1628,7 @@ fn run_extract_job(
     token: &CancellationToken,
     sink: &mut JobEventCollector,
     kind: JobKindDto,
+    diagnostics: Option<&crate::diagnostics::DiagnosticLog>,
     app: Option<AppHandle>,
     locale: Option<String>,
 ) -> Result<JobTerminalSummaryDto, CommandErrorDto> {
@@ -1698,6 +1734,7 @@ fn run_extract_job(
                                 warnings: report.warnings,
                             })
                             .map_err(|error| {
+                                record_archive_error_context(diagnostics, sink.job_id(), "extract", kind, &error);
                                 if token.is_cancelled() {
                                     CommandErrorDto::cancelled("Extraction cancelled.")
                                 } else {
@@ -1762,6 +1799,7 @@ fn run_extract_job(
                                             warnings: report.warnings,
                                         })
                                         .map_err(|error| {
+                                            record_archive_error_context(diagnostics, sink.job_id(), "extract", kind, &error);
                                             if token.is_cancelled() {
                                                 CommandErrorDto::cancelled("Extraction cancelled.")
                                             } else {
@@ -1779,12 +1817,14 @@ fn run_extract_job(
                 }
                 Err(err) => {
                     sink.emit(JobEvent::Started { kind: started_kind, total_bytes: None });
+                    record_archive_error_context(diagnostics, sink.job_id(), "extract", kind, &err);
                     Err(crate::platform::archive_error::map_engine_error(err))
                 }
             }
         }
         Err(err) => {
             sink.emit(JobEvent::Started { kind: started_kind, total_bytes: None });
+            record_archive_error_context(diagnostics, sink.job_id(), "extract", kind, &err);
             Err(crate::platform::archive_error::map_engine_error(err))
         }
     }
@@ -1811,6 +1851,99 @@ fn has_single_extraction_root<'a>(entries: impl IntoIterator<Item = &'a zmanager
 
 fn complete_job_if_needed(registry: &JobRegistry, job_id: &str, kind: JobKindDto, summary: JobTerminalSummaryDto) {
     let _ = registry.commit_completed(job_id, kind, summary);
+}
+
+/// Records the job's last observable engine context only when the result was
+/// unsuccessful or partial. Entry names come from the core's archive-relative
+/// progress paths; absolute filesystem paths remain redacted by diagnostics.
+fn record_job_diagnostic_outcome(
+    diagnostics: Option<&crate::diagnostics::DiagnosticLog>,
+    registry: &JobRegistry,
+    job_id: &str,
+    operation: &str,
+    kind: JobKindDto,
+    outcome: Result<&JobTerminalSummaryDto, &CommandErrorDto>,
+) {
+    let Some(diagnostics) = diagnostics else {
+        return;
+    };
+
+    let snapshot = registry.current_job_snapshot(job_id);
+    let progress = snapshot.as_ref().map(|snapshot| &snapshot.progress_facts);
+    let mut fields = crate::diagnostics::fields([
+        ("jobId", serde_json::json!(job_id)),
+        ("jobKind", serde_json::json!(kind)),
+        ("processedBytes", serde_json::json!(progress.map(|facts| facts.processed_bytes))),
+        ("processedEntries", serde_json::json!(progress.map(|facts| facts.processed_entries))),
+        ("totalBytes", serde_json::json!(progress.and_then(|facts| facts.total_bytes))),
+        ("totalEntries", serde_json::json!(progress.and_then(|facts| facts.total_entries))),
+        ("activePhase", serde_json::json!(progress.and_then(|facts| facts.active_phase))),
+        ("warningCount", serde_json::json!(progress.map(|facts| facts.warning_count))),
+    ]);
+
+    if let Some(entry) = progress.and_then(|facts| facts.current_path.as_deref()).and_then(safe_archive_entry_for_diagnostics) {
+        fields.insert("archiveEntry".to_owned(), serde_json::json!(entry));
+    }
+    if let Some(entries) = progress.map(|facts| facts.recent_paths.as_slice()) {
+        let safe_entries = entries.iter().filter_map(|entry| safe_archive_entry_for_diagnostics(entry)).collect::<Vec<_>>();
+        if !safe_entries.is_empty() {
+            fields.insert("recentArchiveEntries".to_owned(), serde_json::json!(safe_entries.join(" | ")));
+        }
+    }
+
+    let name = match outcome {
+        Err(error) => {
+            fields.insert("code".to_owned(), serde_json::json!(error.code));
+            fields.insert("failureDetail".to_owned(), serde_json::json!(error.message));
+            "jobFailed"
+        }
+        Ok(summary) => {
+            fields.insert("partial".to_owned(), serde_json::json!(summary.partial));
+            fields.insert("writtenEntries".to_owned(), serde_json::json!(summary.written_entries));
+            fields.insert("skippedEntries".to_owned(), serde_json::json!(summary.skipped_entries));
+            fields.insert("writtenBytes".to_owned(), serde_json::json!(summary.written_bytes));
+            if !summary.warnings.is_empty() {
+                fields.insert("warnings".to_owned(), serde_json::json!(summary.warnings.join(" | ")));
+            }
+            "jobPartial"
+        }
+    };
+    let _ = diagnostics.record(operation, name, fields);
+}
+
+fn record_archive_error_context(
+    diagnostics: Option<&crate::diagnostics::DiagnosticLog>,
+    job_id: &str,
+    operation: &str,
+    kind: JobKindDto,
+    error: &zmanager_core::engine::ArchiveError,
+) {
+    let Some(diagnostics) = diagnostics else {
+        return;
+    };
+    let mut fields = crate::diagnostics::fields([
+        ("jobId", serde_json::json!(job_id)),
+        ("jobKind", serde_json::json!(kind)),
+        ("engineErrorKind", serde_json::json!(format!("{:?}", error.kind))),
+        ("failureDetail", serde_json::json!(error.message)),
+    ]);
+    if let Some(file_name) = error.path.as_deref().and_then(Path::file_name).and_then(|name| name.to_str()) {
+        fields.insert("failedFileName".to_owned(), serde_json::json!(file_name));
+    }
+    let _ = diagnostics.record(operation, "engineFailureContext", fields);
+}
+
+fn safe_archive_entry_for_diagnostics(entry: &str) -> Option<&str> {
+    let path = Path::new(entry);
+    if entry.is_empty()
+        || path.is_absolute()
+        || path
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+    {
+        return None;
+    }
+    Some(entry)
 }
 
 // Runs off the main thread: archive entry extraction to a temporary root.
@@ -3203,6 +3336,13 @@ mod tests {
     use openssl::pkey::PKey;
     use openssl::rsa::Rsa;
     use openssl::x509::X509NameBuilder;
+
+    #[test]
+    fn failure_diagnostic_entry_names_are_archive_relative_only() {
+        assert_eq!(safe_archive_entry_for_diagnostics("nested/file.bin"), Some("nested/file.bin"));
+        assert_eq!(safe_archive_entry_for_diagnostics("../outside.bin"), None);
+        assert_eq!(safe_archive_entry_for_diagnostics("/Users/example/private.bin"), None);
+    }
 
     #[test]
     fn maps_all_user_facing_overwrite_policies_to_core_policies() {
@@ -6297,6 +6437,7 @@ mod tests {
             &token,
             &mut sink,
             JobKindDto::ZipExtract,
+            None,
             None,
             None,
         )

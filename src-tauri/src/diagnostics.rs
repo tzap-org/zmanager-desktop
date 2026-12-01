@@ -303,6 +303,7 @@ mod tests {
             ("auth", Value::String("bearer-credential".to_string())),
             ("key", Value::String("api-key-material".to_string())),
             ("archivePath", Value::String("C:/private/file.zip".to_string())),
+            ("archiveEntry", Value::String("nested/failed-file.bin".to_string())),
             ("metadata", serde_json::json!({ "nested": true })),
         ]));
 
@@ -311,6 +312,7 @@ mod tests {
         assert_eq!(sanitized["auth"], "[REDACTED]");
         assert_eq!(sanitized["key"], "[REDACTED]");
         assert_eq!(sanitized["archivePath"], "[REDACTED_PATH]");
+        assert_eq!(sanitized["archiveEntry"], "nested/failed-file.bin");
         assert_eq!(sanitized["metadata"], "[UNSUPPORTED]");
         assert!(!serde_json::to_string(&sanitized).unwrap().contains("do-not-write"));
         assert!(!serde_json::to_string(&sanitized).unwrap().contains("opaque-token"));
