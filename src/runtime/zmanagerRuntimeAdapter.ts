@@ -2270,7 +2270,6 @@ function handleReactDialogIntent(intent: ZManagerDialogIntent) {
       break;
     case "preferences":
       openPreferencesDialog();
-      void refreshWindowsShellIntegrationStatus();
       break;
     case "about":
       openAboutDialog();
@@ -3926,6 +3925,7 @@ function openPreferencesDialog() {
   preferencesDialogDraft = appPreferences;
   columnVisibilityDraft = { ...columnVisibilityPrefs, visibleColumnIdsByFormatFamily: { ...columnVisibilityPrefs.visibleColumnIdsByFormatFamily } };
   publishReactSnapshot();
+  void refreshWindowsShellIntegrationStatus();
   if (
     latestContract
     && isNativeCapabilityAvailable(

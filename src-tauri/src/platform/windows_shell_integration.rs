@@ -94,6 +94,15 @@ mod native {
         }
     }
 
+    fn dword_value(path: &str, name: &str) -> io::Result<Option<u32>> {
+        let Some(key) = open_read(path)? else { return Ok(None) };
+        match key.get_value(name) {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     fn current_paths() -> io::Result<(PathBuf, PathBuf)> {
         let executable = std::env::current_exe()?;
         let directory = executable.parent().ok_or_else(|| io::Error::other("current executable has no parent directory"))?;
@@ -265,7 +274,7 @@ mod native {
             State::InspectionFailed => "inspectionFailed",
         };
         let previous_owner_executable = value(OWNER_KEY, "PreviousOwnerExecutable").ok().flatten();
-        let explorer_refresh_may_be_pending = value(OWNER_KEY, "PendingLoadedRequestVersion").ok().flatten().is_some();
+        let explorer_refresh_may_be_pending = dword_value(OWNER_KEY, "PendingLoadedRequestVersion").ok().flatten().is_some();
         WindowsShellIntegrationStatusDto {
             state: state_name.to_owned(),
             current_executable: current_executable.to_string_lossy().into_owned(),
@@ -524,7 +533,7 @@ mod native {
 
     fn record_pending_loaded_protocol(source: Option<&Owner>) -> Result<(), String> {
         if let Some(source) = source {
-            let current = value(OWNER_KEY, "PendingLoadedRequestVersion").map_err(|error| error.to_string())?;
+            let current = dword_value(OWNER_KEY, "PendingLoadedRequestVersion").map_err(|error| error.to_string())?;
             if current.is_none() {
                 let (key, _) = hkcu().create_subkey(OWNER_KEY).map_err(|error| error.to_string())?;
                 key.set_value("PendingLoadedRequestVersion", &source.request_version).map_err(|error| error.to_string())?;
