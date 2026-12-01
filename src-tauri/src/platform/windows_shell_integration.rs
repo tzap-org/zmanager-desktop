@@ -90,6 +90,7 @@ mod native {
         native_verb: String,
         compatibility_aliases: Vec<String>,
         context_menu_contexts: Vec<String>,
+        native_surfaces: Vec<String>,
         context_menu_order: Option<u32>,
     }
 
@@ -197,7 +198,14 @@ mod native {
     fn known_actions() -> Vec<Action> {
         let manifest: Manifest = serde_json::from_str(SHELL_ACTIONS).expect("shell action manifest is validated at build time");
         let mut actions =
-            manifest.actions.into_iter().filter(|action| action.context_menu_contexts.iter().any(|context| context == "container")).collect::<Vec<_>>();
+            manifest
+                .actions
+                .into_iter()
+                .filter(|action| {
+                    action.context_menu_contexts.iter().any(|context| context == "container")
+                        && action.native_surfaces.iter().any(|surface| surface == "windowsExplorer")
+                })
+                .collect::<Vec<_>>();
         actions.sort_by_key(|action| action.context_menu_order.unwrap_or(u32::MAX));
         actions
     }
@@ -272,7 +280,12 @@ mod native {
 
     fn is_installed_copy(executable: &Path) -> bool {
         let installed = value("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\zmanager-desktop", "InstallLocation").ok().flatten();
-        installed.is_some_and(|path| executable.parent().is_some_and(|parent| same_path(Path::new(&path), parent)))
+        installed.is_some_and(|path| install_location_matches(executable, &path))
+    }
+
+    fn install_location_matches(executable: &Path, install_location: &str) -> bool {
+        let install_location = install_location.trim().trim_matches('"');
+        executable.parent().is_some_and(|parent| same_path(Path::new(install_location), parent))
     }
 
     fn inspect_raw(current_executable: &Path, current_dll: &Path) -> io::Result<State> {
@@ -666,7 +679,9 @@ mod native {
 
     #[cfg(test)]
     mod tests {
-        use super::{effective_process_machine, explorer_machine};
+        use std::path::Path;
+
+        use super::{effective_process_machine, explorer_machine, known_actions};
         use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_UNKNOWN;
 
         #[test]
@@ -683,6 +698,20 @@ mod native {
         #[test]
         fn resolves_the_running_windows_shell_process_architecture() {
             assert!(matches!(explorer_machine().unwrap(), 0x014c | 0x8664 | 0xAA64));
+        }
+
+        #[test]
+        fn background_registration_only_uses_windows_explorer_actions() {
+            let actions = known_actions();
+            assert!(actions.iter().all(|action| action.native_surfaces.iter().any(|surface| surface == "windowsExplorer")));
+            assert!(!actions.iter().any(|action| action.native_verb == "AddToAar"));
+        }
+
+        #[test]
+        fn installed_copy_path_comparison_accepts_nsis_quoted_install_location() {
+            let install_location = r#""C:\Users\frankzhu\AppData\Local\ZManager""#;
+            let executable = Path::new(r"C:\Users\frankzhu\AppData\Local\ZManager\zmanager-desktop.exe");
+            assert!(super::install_location_matches(executable, install_location));
         }
     }
 }
