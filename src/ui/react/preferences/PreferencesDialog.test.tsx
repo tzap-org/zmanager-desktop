@@ -99,6 +99,44 @@ describe("React preferences dialog", () => {
     rendered.unmount();
   });
 
+  it("offers explicit stale-registration cleanup without replacing the owner", () => {
+    const initial = createInitialZManagerReactSnapshot();
+    const snapshot = preferencesSnapshot();
+    const actions = { ...noopZManagerReactActions, handleDialogIntent: vi.fn() };
+    const store = createZManagerAppStore(createZManagerReactSnapshot({
+      ...snapshot,
+      runtime: {
+        ...initial.runtime,
+        isDesktop: true,
+        windowsShellIntegration: {
+          state: "staleRegistration",
+          currentExecutable: "C:/portable/zmanager-desktop.exe",
+          currentDll: "C:/portable/zmanager-shell-extension.dll",
+          registeredExecutable: "C:/removed/zmanager-desktop.exe",
+          registeredDll: "C:/removed/zmanager-shell-extension.dll",
+          ownerKind: "portable",
+          previousOwnerExecutable: null,
+          explorerRefreshMayBePending: false,
+          detail: null,
+        },
+      },
+    }), actions);
+    const rendered = render(createElement(
+      ZManagerAppRuntimeProvider,
+      { store },
+      createElement(PreferencesDialog),
+    ));
+
+    fireEvent.click(screen.getByRole("button", { name: "Explorer menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear stale registration…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear stale registration" }));
+    expect(actions.handleDialogIntent).toHaveBeenCalledWith({
+      type: "windowsShellIntegrationDisable",
+      restorePrevious: false,
+    });
+    rendered.unmount();
+  });
+
   it("offers all overwrite policies as the default extraction preference", () => {
     const store = createZManagerAppStore(preferencesSnapshot(), noopZManagerReactActions);
     const rendered = render(

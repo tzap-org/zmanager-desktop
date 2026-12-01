@@ -20,7 +20,7 @@ mod native {
         },
         UI::Shell::SHChangeNotify,
     };
-    use winreg::{RegKey, enums::*};
+    use winreg::{RegKey, RegValue, enums::*};
 
     use super::WindowsShellIntegrationStatusDto;
 
@@ -35,6 +35,23 @@ mod native {
     const BACKGROUND_MENU: &str = "Software\\Classes\\Directory\\Background\\shell\\ZManager";
     const BACKGROUND_COMMANDS: &str = "Software\\Classes\\ZManager.Desktop.ContextMenu.CreateBackground";
     const SHELL_ACTIONS: &str = include_str!("../../../manifests/shell-actions.json");
+    const MUTATED_REGISTRY_ROOTS: &[&str] = &[
+        "Software\\Classes\\CLSID\\{D5BA8F7A-BB17-4C40-BB7B-28E971B37288}",
+        "Software\\Classes\\CLSID\\{5AF01874-4485-4FCF-B31A-37918614B6C5}",
+        HANDLER_KEYS[0],
+        HANDLER_KEYS[1],
+        HANDLER_KEYS[2],
+        BACKGROUND_MENU,
+        BACKGROUND_COMMANDS,
+        OWNER_KEY,
+    ];
+
+    struct RegistryTree {
+        values: Vec<(String, RegValue)>,
+        children: Vec<(String, RegistryTree)>,
+    }
+
+    struct RegistrySnapshot(Vec<(&'static str, Option<RegistryTree>)>);
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct Owner {
@@ -83,6 +100,58 @@ mod native {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    impl RegistrySnapshot {
+        fn capture() -> io::Result<Self> {
+            MUTATED_REGISTRY_ROOTS
+                .iter()
+                .map(|path| {
+                    let tree = open_read(path)?.map(|key| capture_tree(&key)).transpose()?;
+                    Ok((*path, tree))
+                })
+                .collect::<io::Result<Vec<_>>>()
+                .map(Self)
+        }
+
+        fn restore(&self) -> io::Result<()> {
+            for (path, tree) in &self.0 {
+                match hkcu().delete_subkey_all(path) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+                if let Some(tree) = tree {
+                    let (root, _) = hkcu().create_subkey(path)?;
+                    restore_tree(&root, tree)?;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    fn capture_tree(key: &RegKey) -> io::Result<RegistryTree> {
+        let values = key.enum_values().collect::<io::Result<Vec<_>>>()?;
+        let children = key
+            .enum_keys()
+            .map(|name| {
+                let name = name?;
+                let child = key.open_subkey_with_flags(&name, KEY_READ)?;
+                Ok((name, capture_tree(&child)?))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        Ok(RegistryTree { values, children })
+    }
+
+    fn restore_tree(key: &RegKey, tree: &RegistryTree) -> io::Result<()> {
+        for (name, value) in &tree.values {
+            key.set_raw_value(name, value)?;
+        }
+        for (name, child_tree) in &tree.children {
+            let (child, _) = key.create_subkey(name)?;
+            restore_tree(&child, child_tree)?;
+        }
+        Ok(())
     }
 
     fn value(path: &str, name: &str) -> io::Result<Option<String>> {
@@ -335,18 +404,22 @@ mod native {
         let _mutex = ShellMutex::acquire(Duration::from_secs(30))?;
         let (executable, dll) = current_paths().map_err(|error| error.to_string())?;
         let state = inspect_raw(&executable, &dll).map_err(|error| error.to_string())?;
-        let State::EnabledThisCopy(owner) = state else {
-            if matches!(state, State::Disabled) {
+        let (source, target) = match state {
+            State::Disabled => {
                 drop(_mutex);
                 return status();
             }
-            return Err("this copy does not own the current Explorer registration".to_owned());
+            State::EnabledThisCopy(owner) => {
+                let target = if restore_previous { read_previous_owner()? } else { None };
+                (owner, target)
+            }
+            State::Stale(owner) if !restore_previous => (owner, None),
+            _ => return Err("this copy does not own the current Explorer registration".to_owned()),
         };
-        let target = if restore_previous { read_previous_owner()? } else { None };
         let target = target.filter(|previous| {
             previous.executable.is_file() && previous.dll.is_file() && machine_for(&previous.dll).ok().flatten() == Some(explorer_machine())
         });
-        change_owner(Some(owner), target, false)?;
+        change_owner(Some(source), target, false)?;
         drop(_mutex);
         status()
     }
@@ -368,41 +441,34 @@ mod native {
     }
 
     fn change_owner(source: Option<Owner>, target: Option<Owner>, save_source_as_fallback: bool) -> Result<(), String> {
-        let apply_result = match &target {
-            Some(owner) => write_registration(owner),
-            None => clear_registration(),
-        };
-        if let Err(error) = apply_result {
-            restore_registration(source.as_ref())?;
-            return Err(error);
-        }
-        let (executable, dll) = current_paths().map_err(|error| error.to_string())?;
-        let live = match inspect_raw(&executable, &dll) {
-            Ok(live) => live,
-            Err(error) => {
-                restore_registration(source.as_ref())?;
-                return Err(format!("could not verify the new registration; the previous owner was restored: {error}"));
+        let snapshot = RegistrySnapshot::capture().map_err(|error| format!("snapshot shell-integration registry: {error}"))?;
+        let result = (|| {
+            match &target {
+                Some(owner) => write_registration(owner)?,
+                None => clear_registration()?,
             }
-        };
-        let committed = match (&target, &live) {
-            (Some(target), state) => state_owner(state).is_some_and(|owner| same_owner_path(owner, target)),
-            (None, State::Disabled) => true,
-            _ => false,
-        };
-        if !committed {
-            restore_registration(source.as_ref())?;
-            return Err("registry verification failed; the previous owner was restored".to_owned());
+            let (executable, dll) = current_paths().map_err(|error| error.to_string())?;
+            let live = inspect_raw(&executable, &dll).map_err(|error| {
+                format!("could not verify the new registration: {error}")
+            })?;
+            let committed = match (&target, &live) {
+                (Some(target), state) => state_owner(state).is_some_and(|owner| same_owner_path(owner, target)),
+                (None, State::Disabled) => true,
+                _ => false,
+            };
+            if !committed {
+                return Err("registry verification failed".to_owned());
+            }
+            finish_metadata(&source, &target, save_source_as_fallback)
+        })();
+        if let Err(error) = result {
+            return match snapshot.restore() {
+                Ok(()) => Err(format!("{error}; the previous registry values were restored")),
+                Err(rollback_error) => Err(format!("{error}; registry rollback failed: {rollback_error}")),
+            };
         }
-        finish_metadata(&source, &target, save_source_as_fallback)?;
         notify_shell();
         Ok(())
-    }
-
-    fn restore_registration(owner: Option<&Owner>) -> Result<(), String> {
-        match owner {
-            Some(owner) => write_registration(owner),
-            None => clear_registration(),
-        }
     }
 
     fn finish_metadata(source: &Option<Owner>, target: &Option<Owner>, save_source_as_fallback: bool) -> Result<(), String> {

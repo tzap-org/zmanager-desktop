@@ -8,6 +8,7 @@ $shellActionManifestPath = Join-Path $repoRoot "manifests\shell-actions.json"
 $extensionHandler = Join-Path $repoRoot "native\windows-shell-extension\src\lib.rs"
 $batchBuild = Join-Path $repoRoot "scripts\build.bat"
 $staticBuild = Join-Path $repoRoot "scripts\build-windows-static.ps1"
+$portableIntegration = Get-Content -Raw (Join-Path $repoRoot "src-tauri\src\platform\windows_shell_integration.rs")
 $extensionArtifact = Join-Path $repoRoot "target\windows-shell-extension\zmanager-shell-extension.dll"
 
 $rust = Get-Content -Raw $extensionSource
@@ -250,6 +251,13 @@ if (-not $static.Contains('Assert-ZManagerExecutableIsNotRunning') -or
     -not $static.Contains('Installer still running...') -or
     -not $static.Contains('InstallerTimeoutSeconds')) {
     throw "The Windows build installer must reject a running target and provide bounded, visible install progress."
+}
+
+if (-not $portableIntegration.Contains('RegistrySnapshot::capture()') -or
+    -not $portableIntegration.Contains('snapshot.restore()') -or
+    -not $portableIntegration.Contains('finish_metadata(&source, &target, save_source_as_fallback)') -or
+    -not $portableIntegration.Contains('dword_value(OWNER_KEY, "PendingLoadedRequestVersion")')) {
+    throw "Portable ownership changes must snapshot and restore registry values on failure, including DWORD protocol state."
 }
 
 $portablePackageTest = Join-Path $PSScriptRoot "test-windows-portable-package.ps1"

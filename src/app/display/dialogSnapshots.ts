@@ -31,6 +31,7 @@ import type {
 import type {
   DisplayContextSnapshot,
 } from "./displayContext";
+import type { WindowsShellIntegrationStatus } from "../windowsShellIntegration";
 
 export type ZManagerDialogDetailRow = Readonly<{
   label: string;
@@ -221,6 +222,8 @@ export type AboutDialogSnapshotInput = Readonly<{
   display: DisplayContextSnapshot;
   healthcheck?: HealthcheckResponse | null;
   contract?: ProjectContract | null;
+  windowsShellIntegration?: WindowsShellIntegrationStatus | null;
+  windowsShellIntegrationError?: string | null;
   appTitle?: string;
   appVersion?: string;
   diagnosticLogPath?: string | null;
@@ -320,6 +323,13 @@ export function buildAboutDialogSnapshot(
   const display = input.display;
   const healthcheck = input.healthcheck ?? null;
   const contract = input.contract ?? null;
+  const shellIntegration = input.windowsShellIntegration ?? null;
+  const shellIntegrationStateLabel = shellIntegration
+    ? message(display, `preferences.windowsShell.state.${shellIntegration.state}` as MessageKey)
+    : message(display, "about.diagnostics.unavailable");
+  const includeShellIntegrationDiagnostics = Boolean(
+    (shellIntegration && shellIntegration.state !== "unsupported") || input.windowsShellIntegrationError,
+  );
   const capabilityAvailable = (
     id: Parameters<typeof isNativeCapabilityAvailable>[1],
   ): boolean => contract
@@ -339,6 +349,26 @@ export function buildAboutDialogSnapshot(
       : input.diagnosticLogLocation === "userFallback"
         ? message(display, "about.diagnostics.logLocationFallback")
         : message(display, "about.diagnostics.unavailable");
+  const windowsShellGroup: ZManagerAboutDiagnosticsGroup | null = includeShellIntegrationDiagnostics
+    ? {
+        title: message(display, "about.group.windowsShell"),
+        rows: [
+          [message(display, "about.diagnostics.classicExplorerMenu"), shellIntegrationStateLabel],
+          [message(display, "about.diagnostics.currentCopy"), shellIntegration?.currentExecutable ?? message(display, "about.diagnostics.unavailable")],
+          [message(display, "about.diagnostics.registeredExecutable"), shellIntegration?.registeredExecutable ?? message(display, "about.diagnostics.unavailable")],
+          [message(display, "about.diagnostics.registeredDll"), shellIntegration?.registeredDll ?? message(display, "about.diagnostics.unavailable")],
+          [
+            message(display, "about.diagnostics.explorerRefresh"),
+            shellIntegration?.explorerRefreshMayBePending
+              ? message(display, "preferences.windowsShell.refreshPending")
+              : message(display, "about.diagnostics.noExplorerRefreshPending"),
+          ],
+          ...(shellIntegration?.detail || input.windowsShellIntegrationError
+            ? [[message(display, "about.diagnostics.integrationDetail"), shellIntegration?.detail ?? input.windowsShellIntegrationError ?? ""] as const]
+            : []),
+        ],
+      }
+    : null;
 
   return {
     kind: "about",
@@ -415,6 +445,7 @@ export function buildAboutDialogSnapshot(
             : []),
         ],
       },
+      ...(windowsShellGroup ? [windowsShellGroup] : []),
       {
         title: message(display, "about.group.support"),
         rows: [

@@ -3597,6 +3597,8 @@ function currentAboutDialogSnapshot(): Extract<ZManagerDialogSnapshot, { kind: "
     display: displayContext,
     healthcheck: latestHealthcheck,
     contract: latestContract,
+    windowsShellIntegration: windowsShellIntegrationStatus,
+    windowsShellIntegrationError,
     diagnosticLogPath: latestDiagnosticLogInfo?.path ?? null,
     diagnosticLogLocation: latestDiagnosticLogInfo?.location ?? null,
   });
@@ -3604,6 +3606,7 @@ function currentAboutDialogSnapshot(): Extract<ZManagerDialogSnapshot, { kind: "
 
 function openAboutDialog() {
   setReactDialogSnapshot(currentAboutDialogSnapshot());
+  void refreshWindowsShellIntegrationStatus().then(refreshAboutDialogSnapshot);
 }
 
 async function refreshWindowsShellIntegrationStatus(): Promise<void> {
@@ -3611,6 +3614,7 @@ async function refreshWindowsShellIntegrationStatus(): Promise<void> {
     windowsShellIntegrationStatus = await fetchWindowsShellIntegrationStatus();
     windowsShellIntegrationError = null;
   } catch (error) {
+    windowsShellIntegrationStatus = null;
     windowsShellIntegrationError = String(error);
   }
   publishReactSnapshot();

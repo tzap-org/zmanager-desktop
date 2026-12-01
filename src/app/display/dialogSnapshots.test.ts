@@ -208,6 +208,31 @@ describe("dialog snapshots", () => {
     );
   });
 
+  it("includes read-only Windows Explorer ownership diagnostics", () => {
+    const snapshot = buildAboutDialogSnapshot({
+      display: createDisplayContext("en"),
+      windowsShellIntegration: {
+        state: "enabledOtherCopy",
+        currentExecutable: "C:/portable-b/zmanager-desktop.exe",
+        currentDll: "C:/portable-b/zmanager-shell-extension.dll",
+        registeredExecutable: "C:/portable-a/zmanager-desktop.exe",
+        registeredDll: "C:/portable-a/zmanager-shell-extension.dll",
+        ownerKind: "portable",
+        previousOwnerExecutable: null,
+        explorerRefreshMayBePending: true,
+        detail: null,
+      },
+    });
+
+    const diagnostics = serializeAboutDiagnostics(snapshot);
+    expect(diagnostics).toContain("Windows Explorer Integration");
+    expect(diagnostics).toContain("Classic Explorer menu: On for another copy");
+    expect(diagnostics).toContain("Current copy: C:/portable-b/zmanager-desktop.exe");
+    expect(diagnostics).toContain("Registered executable: C:/portable-a/zmanager-desktop.exe");
+    expect(diagnostics).toContain("Registered DLL: C:/portable-a/zmanager-shell-extension.dll");
+    expect(diagnostics).toContain("Explorer refresh: Explorer may still have the previous handler loaded.");
+  });
+
   it("derives platform-specific integration rows from capability applicability", () => {
     const contract: ProjectContract = {
       commands: [],

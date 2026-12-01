@@ -288,7 +288,7 @@ function WindowsShellIntegrationPage({ active }: Readonly<{ active: boolean }>) 
   const snapshot = useZManagerSnapshot();
   const actions = useZManagerActions();
   const i18n = translatorForSnapshot(snapshot);
-  const [confirmation, setConfirmation] = useState<"switch" | "recover" | null>(null);
+  const [confirmation, setConfirmation] = useState<"switch" | "recover" | "clearStale" | null>(null);
   const status = snapshot.runtime.windowsShellIntegration;
 
   useEffect(() => {
@@ -328,6 +328,12 @@ function WindowsShellIntegrationPage({ active }: Readonly<{ active: boolean }>) 
                 <dd className="break-all font-mono">{status.registeredDll}</dd>
               </>
             ) : null}
+            {status.previousOwnerExecutable ? (
+              <>
+                <dt className="text-slate-500 dark:text-slate-400">{i18n.t("preferences.windowsShell.previousOwner")}</dt>
+                <dd className="break-all font-mono">{status.previousOwnerExecutable}</dd>
+              </>
+            ) : null}
           </dl>
         ) : null}
         {status?.explorerRefreshMayBePending ? (
@@ -354,6 +360,14 @@ function WindowsShellIntegrationPage({ active }: Readonly<{ active: boolean }>) 
             }}>{i18n.t("preferences.windowsShell.confirmReplace")}</Button>
             <Button type="button" variant="dialog" size="unset" onClick={() => setConfirmation(null)}>{i18n.t("common.cancel")}</Button>
           </div>
+        ) : confirmation === "clearStale" ? (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="dialogPrimary" size="unset" onClick={() => {
+              setConfirmation(null);
+              actions.handleDialogIntent({ type: "windowsShellIntegrationDisable", restorePrevious: false });
+            }}>{i18n.t("preferences.windowsShell.confirmClearStale")}</Button>
+            <Button type="button" variant="dialog" size="unset" onClick={() => setConfirmation(null)}>{i18n.t("common.cancel")}</Button>
+          </div>
         ) : (
           <div className="flex flex-wrap gap-2">
             {status?.state === "disabled" ? (
@@ -378,6 +392,11 @@ function WindowsShellIntegrationPage({ active }: Readonly<{ active: boolean }>) 
                 </Button>
               </>
             ) : null}
+            {status?.state === "staleRegistration" ? (
+              <Button type="button" variant="dialog" size="unset" onClick={() => setConfirmation("clearStale")}>
+                {i18n.t("preferences.windowsShell.clearStale")}
+              </Button>
+            ) : null}
             {status && ["staleRegistration", "inconsistentRegistration", "unknownOwner", "incompatibleArchitecture"].includes(status.state) ? (
               <Button type="button" variant="dialog" size="unset" onClick={() => setConfirmation("recover")}>
                 {i18n.t("preferences.windowsShell.replaceRegistration")}
@@ -390,6 +409,7 @@ function WindowsShellIntegrationPage({ active }: Readonly<{ active: boolean }>) 
         )}
       </div>
       <p className={SETTING_DESCRIPTION_CLASS}>{i18n.t("preferences.windowsShell.loadedDllNote")}</p>
+      <p className={SETTING_DESCRIPTION_CLASS}>{i18n.t("preferences.windowsShell.approvedPolicyNote")}</p>
     </section>
   );
 }
