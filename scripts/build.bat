@@ -12,6 +12,11 @@ if /I "%BUILD_ENV%"=="msix" (
     set "PROFILE=local"
     set "INSTALL_FORMAT=msix"
 )
+if /I "%BUILD_ENV%"=="portable" (
+    set "BUILD_ENV=staging"
+    set "PROFILE=local"
+    set "INSTALL_FORMAT=portable"
+)
 if /I "%BUILD_ENV%"=="nsis" (
     set "BUILD_ENV=staging"
     set "PROFILE=local"
@@ -21,11 +26,13 @@ if /I "%BUILD_ENV%"=="local" (
     set "BUILD_ENV=staging"
     set "PROFILE=local"
     if /I "%~2"=="msix" set "INSTALL_FORMAT=msix"
+    if /I "%~2"=="portable" set "INSTALL_FORMAT=portable"
 )
 if /I "%BUILD_ENV%"=="online" (
     set "BUILD_ENV=staging"
     set "PROFILE=online"
     if /I "%~2"=="msix" set "INSTALL_FORMAT=msix"
+    if /I "%~2"=="portable" set "INSTALL_FORMAT=portable"
 )
 if not defined BUILD_ENV set "BUILD_ENV=staging"
 if not defined PROFILE set "PROFILE=local"
@@ -43,16 +50,16 @@ if /I not "%PROFILE%"=="local" if /I not "%PROFILE%"=="online" (
     echo        build.bat [local^|online]
     exit /b 2
 )
-if /I not "%INSTALL_FORMAT%"=="nsis" if /I not "%INSTALL_FORMAT%"=="msix" (
-    echo Error: Unsupported install format "%INSTALL_FORMAT%".
-    echo Usage: build.bat [staging^|prod] [local^|online] [nsis^|msix]
-    echo        build.bat [local^|online] [nsis^|msix]
+if /I not "%INSTALL_FORMAT%"=="nsis" if /I not "%INSTALL_FORMAT%"=="msix" if /I not "%INSTALL_FORMAT%"=="portable" (
+    echo Error: Unsupported build format "%INSTALL_FORMAT%".
+    echo Usage: build.bat [staging^|prod] [local^|online] [nsis^|msix^|portable]
+    echo        build.bat [local^|online] [nsis^|msix^|portable]
     exit /b 2
 )
 if not "%~4"=="" (
     echo Error: Unexpected argument "%~4".
-    echo Usage: build.bat [staging^|prod] [local^|online] [nsis^|msix]
-    echo        build.bat [local^|online] [nsis^|msix]
+    echo Usage: build.bat [staging^|prod] [local^|online] [nsis^|msix^|portable]
+    echo        build.bat [local^|online] [nsis^|msix^|portable]
     exit /b 2
 )
 echo Build profile: %PROFILE%
@@ -77,7 +84,7 @@ if /I "%INSTALL_FORMAT%"=="nsis" (
         popd
         exit /b 1
     )
-) else (
+) else if /I "%INSTALL_FORMAT%"=="msix" (
     echo Checking for an existing NSIS installation...
     powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\assert-windows-msix-install-target.ps1"
     if errorlevel 1 (
@@ -129,6 +136,9 @@ if %ERRORLEVEL% neq 0 (
 if /I "%INSTALL_FORMAT%"=="msix" (
     echo [3/3] Running static Windows build and installing unsigned development MSIX...
     powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\build-windows-static.ps1" -Environment "%BUILD_ENV%" -Profile "%PROFILE%" -InstallClang -BuildLocalMsix -InstallLocalMsix
+) else if /I "%INSTALL_FORMAT%"=="portable" (
+    echo [3/3] Running static Windows build and packaging portable ZIP...
+    powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\build-windows-static.ps1" -Environment "%BUILD_ENV%" -Profile "%PROFILE%" -InstallClang -BuildPortable
 ) else (
     echo [3/3] Running static Windows build and NSIS installation...
     powershell -ExecutionPolicy Bypass -File "%REPO_ROOT%\scripts\build-windows-static.ps1" -Environment "%BUILD_ENV%" -Profile "%PROFILE%" -InstallClang -Install
@@ -139,6 +149,6 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-echo Build and installation completed successfully.
+echo Build completed successfully.
 popd
 exit /b 0

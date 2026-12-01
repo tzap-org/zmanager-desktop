@@ -11,6 +11,7 @@ param(
     [string]$NodePath = "",
     [switch]$InstallClang,
     [switch]$Install,
+    [switch]$BuildPortable,
     [switch]$BuildStoreMsix,
     [switch]$BuildLocalMsix,
     [switch]$InstallLocalMsix,
@@ -380,6 +381,23 @@ exit /b 1
 $buildExitCode = $LASTEXITCODE
 if ($buildExitCode -ne 0) {
     exit $buildExitCode
+}
+
+if ($BuildPortable) {
+    $packageJson = Get-Content (Join-Path $repoRoot "package.json") -Raw | ConvertFrom-Json
+    $variant = if ($Profile -eq "online") { "full-" } else { "" }
+    $portableOutput = Join-Path $repoRoot "target\windows-portable\zmanager-desktop-$variant$($packageJson.version)-windows-$resolvedArch-portable.zip"
+    $portableScript = Join-Path $PSScriptRoot "package-windows-portable.ps1"
+    $executable = Join-Path $cargoTargetDir "$targetTriple\release\zmanager-desktop.exe"
+    $shellExtension = Join-Path $repoRoot "target\windows-shell-extension\zmanager-shell-extension.dll"
+    & $portableScript `
+        -Architecture $resolvedArch `
+        -Executable $executable `
+        -ShellExtension $shellExtension `
+        -Output $portableOutput
+    if ($LASTEXITCODE -ne 0) {
+        throw "Portable Windows ZIP packaging failed with exit code $LASTEXITCODE."
+    }
 }
 
 if ($BuildStoreMsix) {
