@@ -876,6 +876,7 @@ export type JobPhase =
 export type JobTerminalSummaryDto = {
   writtenEntries: number;
   skippedEntries?: number | null;
+  partial: boolean;
   writtenBytes: number;
   warnings: string[];
 };

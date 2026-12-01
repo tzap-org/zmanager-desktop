@@ -662,7 +662,8 @@ fn start_create_internal_with_resolver(
                 zmanager_core::jobs::run_engine_create_job_from_sources(&request_sources, &destination, &create_options, &plan_options, &token, &mut sink)
                     .map(|report| JobTerminalSummaryDto {
                         written_entries: usize::try_from(report.written_entries).unwrap_or(usize::MAX),
-                        skipped_entries: None,
+                        skipped_entries: Some(usize::try_from(report.skipped_entries).unwrap_or(usize::MAX)),
+                        partial: report.partial,
                         written_bytes: report.written_bytes,
                         warnings: report.warnings,
                     })
@@ -1692,6 +1693,7 @@ fn run_extract_job(
                             .map(|report| JobTerminalSummaryDto {
                                 written_entries: usize::try_from(report.written_entries).unwrap_or(usize::MAX),
                                 skipped_entries: Some(usize::try_from(report.skipped_entries).unwrap_or(usize::MAX)),
+                                partial: report.partial,
                                 written_bytes: report.written_bytes,
                                 warnings: report.warnings,
                             })
@@ -1755,6 +1757,7 @@ fn run_extract_job(
                                         .map(|report| JobTerminalSummaryDto {
                                             written_entries: usize::try_from(report.written_entries).unwrap_or(usize::MAX),
                                             skipped_entries: Some(usize::try_from(report.skipped_entries).unwrap_or(usize::MAX)),
+                                            partial: report.partial,
                                             written_bytes: report.written_bytes,
                                             warnings: report.warnings,
                                         })
@@ -2337,6 +2340,7 @@ pub async fn start_native_file_drag(
                 JobTerminalSummaryDto {
                     written_entries: total_entries,
                     skipped_entries: None,
+                    partial: false,
                     written_bytes: streamed_bytes.load(AtomicOrdering::Relaxed),
                     warnings: Vec::new(),
                 },
@@ -2463,6 +2467,7 @@ fn start_test_archive_internal(request: TestArchiveRequest, registry: &JobRegist
             Ok(JobTerminalSummaryDto {
                 written_entries: usize::try_from(report.tested_entries).unwrap_or(usize::MAX),
                 skipped_entries: Some(usize::try_from(report.skipped_entries).unwrap_or(usize::MAX)),
+                partial: report.skipped_entries > 0 || !report.warnings.is_empty(),
                 written_bytes: report.tested_bytes,
                 warnings: report.warnings,
             })
@@ -3473,7 +3478,7 @@ mod tests {
             &registry,
             &response.job_id,
             JobKindDto::TzapExtract,
-            JobTerminalSummaryDto { written_entries: 2, skipped_entries: None, written_bytes: 42, warnings: Vec::new() },
+            JobTerminalSummaryDto { written_entries: 2, skipped_entries: None, partial: false, written_bytes: 42, warnings: Vec::new() },
         );
 
         let poll = registry.take_test_events(&response.job_id).expect("fallback-completed job should remain pollable");
@@ -3515,7 +3520,7 @@ mod tests {
             &registry,
             &response.job_id,
             JobKindDto::ZipExtract,
-            JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, written_bytes: 12, warnings: Vec::new() },
+            JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, partial: false, written_bytes: 12, warnings: Vec::new() },
         );
 
         let poll = registry.take_test_events(&response.job_id).expect("cancelled job should remain pollable");

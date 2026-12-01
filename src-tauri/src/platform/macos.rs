@@ -831,7 +831,7 @@ extern "C" fn promise_outcome_callback(outcome: i32, context: *mut c_void) {
         let _ = context.job_registry.commit_completed(
             &context.job_id,
             context.job_kind,
-            JobTerminalSummaryDto { written_entries, skipped_entries: None, written_bytes, warnings: Vec::new() },
+            JobTerminalSummaryDto { written_entries, skipped_entries: None, partial: false, written_bytes, warnings: Vec::new() },
         );
     } else {
         record_native_drag_stage("promiseOutcomeMissingSummary", []);

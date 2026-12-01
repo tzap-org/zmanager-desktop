@@ -292,6 +292,7 @@ impl JobEventDto {
 pub struct JobTerminalSummaryDto {
     pub written_entries: usize,
     pub skipped_entries: Option<usize>,
+    pub partial: bool,
     pub written_bytes: u64,
     pub warnings: Vec<String>,
 }
@@ -361,4 +362,26 @@ pub struct JobRecordSnapshot {
     #[cfg(test)]
     pub events: Vec<JobEventDto>,
     pub terminal_summary: Option<JobTerminalSummaryDto>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JobTerminalSummaryDto;
+
+    #[test]
+    fn terminal_summary_serializes_skips_and_partial_outcome() {
+        let value = serde_json::to_value(JobTerminalSummaryDto {
+            written_entries: 3,
+            skipped_entries: Some(2),
+            partial: true,
+            written_bytes: 17,
+            warnings: vec!["Two source entries were skipped.".to_owned()],
+        })
+        .expect("terminal summary should serialize");
+
+        assert_eq!(value["writtenEntries"], 3);
+        assert_eq!(value["skippedEntries"], 2);
+        assert_eq!(value["partial"], true);
+        assert_eq!(value["writtenBytes"], 17);
+    }
 }

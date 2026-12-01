@@ -6,6 +6,49 @@ import { createDisposableTask } from "../../../app/workspaces/disposableTask";
 import { DisposableTaskView } from "./DisposableTaskApp";
 
 describe("disposable task view", () => {
+  it("labels a successful partial operation and reports skipped entries", () => {
+    const initial = createDisposableTask({
+      jobId: "partial-job",
+      kind: "tzapCreate",
+      status: "queued",
+      createdAt: "2026-07-11T00:00:00Z",
+    });
+    const state = {
+      ...initial,
+      phase: "succeeded" as const,
+      job: {
+        ...initial.job,
+        status: "completed" as const,
+        terminalSummary: {
+          writtenEntries: 3,
+          skippedEntries: 2,
+          partial: true,
+          writtenBytes: 128,
+          warnings: [],
+        },
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(DisposableTaskView, {
+        state,
+        nowMs: Date.parse("2026-07-11T00:00:01Z"),
+        onCancel() {},
+        onClose() {},
+        onContinueInBackground() {},
+        onKeepOpen() {},
+        onMinimize() {},
+        onPause() {},
+        onRetry() {},
+        onResume() {},
+        onRunOutputAction() {},
+      }),
+    );
+
+    expect(html).toContain("Partial result");
+    expect(html).toContain("2 entries skipped");
+    expect(html).not.toContain(">Completed</span>");
+  });
+
   it("renders an isolated compact job surface", () => {
     const state = createDisposableTask({
       jobId: "job-1",

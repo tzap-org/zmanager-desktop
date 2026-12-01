@@ -131,6 +131,14 @@ export function DisposableTaskView({
               {formatClock(progress.elapsedMs)}
             </span>
           </div>
+          {state.phase === "succeeded" && state.job.terminalSummary?.partial ? (
+            <p className="mb-3 text-sm font-medium text-amber-700 dark:text-amber-300">
+              Partial result
+              {state.job.terminalSummary.skippedEntries
+                ? ` · ${state.job.terminalSummary.skippedEntries} entries skipped`
+                : ""}
+            </p>
+          ) : null}
           {progress.currentFile ? (
             <HelpTooltip content={progress.currentFile}>
               <p className="mb-3 min-h-5 max-w-full truncate text-sm font-medium">
@@ -311,6 +319,13 @@ export function DisposableTaskView({
 }
 
 function TaskState({ state }: Readonly<{ state: DisposableTaskState }>) {
+  if (state.phase === "succeeded" && state.job.terminalSummary?.partial)
+    return (
+      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-700 dark:text-amber-300">
+        <CircleCheck className="size-4" />
+        Partial result
+      </span>
+    );
   if (state.phase === "succeeded")
     return (
       <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">

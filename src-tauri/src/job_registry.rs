@@ -1683,7 +1683,7 @@ mod tests {
             .commit_completed(
                 &response.job_id,
                 JobKindDto::ZipExtract,
-                JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, written_bytes: 10, warnings: Vec::new() },
+                JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, partial: false, written_bytes: 10, warnings: Vec::new() },
             )
             .expect("cancellation should still finalize the job");
 
@@ -1937,7 +1937,7 @@ mod tests {
             .commit_completed(
                 &job.job_id,
                 JobKindDto::ZipCreate,
-                JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, written_bytes: 2, warnings: Vec::new() },
+                JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, partial: false, written_bytes: 2, warnings: Vec::new() },
             )
             .unwrap();
         let terminal = registry.current_job_snapshot(&job.job_id).unwrap();
@@ -1967,7 +1967,7 @@ mod tests {
             .commit_completed(
                 &job.job_id,
                 JobKindDto::ZipCreate,
-                JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, written_bytes: 10, warnings: Vec::new() },
+                JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, partial: false, written_bytes: 10, warnings: Vec::new() },
             )
             .unwrap();
         assert!(snapshots.has_changed().unwrap());
@@ -2121,7 +2121,7 @@ mod tests {
             .commit_completed(
                 &job.job_id,
                 JobKindDto::ZipExtract,
-                JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, written_bytes: 1, warnings: Vec::new() },
+                JobTerminalSummaryDto { written_entries: 1, skipped_entries: None, partial: false, written_bytes: 1, warnings: Vec::new() },
             )
             .unwrap();
 
