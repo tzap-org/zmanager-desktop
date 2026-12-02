@@ -11,10 +11,11 @@ if (!app) {
   throw new Error("missing app root");
 }
 
-const disposableTaskSurface = new URLSearchParams(globalThis.location?.search ?? "")
-  .get("surface") === "disposable-task";
+const surface = new URLSearchParams(globalThis.location?.search ?? "").get("surface");
+const disposableTaskSurface = surface === "disposable-task";
+const disposableTaskDetailsSurface = surface === "disposable-task-details";
 
-if (disposableTaskSurface) {
+if (disposableTaskSurface || disposableTaskDetailsSurface) {
   document.querySelector<HTMLElement>("#quick-action-loading")?.classList.remove("hidden");
 } else {
   document.querySelector<HTMLElement>("#quick-action-loading")?.remove();
@@ -26,9 +27,11 @@ if (import.meta.env.MODE === "gui") {
 
 const RootSurface = disposableTaskSurface
   ? (await import("./runtime/DisposableTaskRuntimeApp")).DisposableTaskRuntimeApp
-  : (await import("./ui/react/AppShell")).AppShell;
+  : disposableTaskDetailsSurface
+    ? (await import("./runtime/DisposableTaskDetailsRuntimeApp")).DisposableTaskDetailsRuntimeApp
+    : (await import("./ui/react/AppShell")).AppShell;
 
-if (disposableTaskSurface) {
+if (disposableTaskSurface || disposableTaskDetailsSurface) {
   document.querySelector<HTMLElement>("#quick-action-loading")?.classList.add("hidden");
 }
 

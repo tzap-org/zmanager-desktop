@@ -27,6 +27,7 @@ import {
   requestDisposableTaskJobHandoff,
   requestDisposableTaskOutputAction,
 } from "../desktop/disposableTaskWindow";
+import { openDisposableTaskDetailsWindow } from "../desktop/disposableTaskDetailsWindow";
 import { createTauriJobFeed } from "../desktop/jobFeed";
 import { persistDiagnosticEvent } from "../desktop/diagnostics";
 import { DisposableTaskView } from "../ui/react/tasks/DisposableTaskApp";
@@ -147,10 +148,16 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
   }, [state.job.kind, state.job.status, state.phase]);
 
   useEffect(() => {
-    if (state.phase !== "succeeded" && state.phase !== "cancelled") return;
+    const summary = state.job.terminalSummary;
+    const cleanSuccess = state.phase === "succeeded"
+      && summary !== null
+      && summary !== undefined
+      && !summary.partial
+      && summary.warnings.length === 0;
+    if (!cleanSuccess && state.phase !== "cancelled") return;
     const timer = window.setTimeout(() => dispatch({ type: "autoCloseElapsed" }), AUTO_CLOSE_SUCCESS_MS);
     return () => window.clearTimeout(timer);
-  }, [state.phase]);
+  }, [state.phase, state.job.terminalSummary]);
 
   useEffect(() => {
     if (state.phase === "closing") {
@@ -215,6 +222,11 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
         path,
       }).catch(() => {
         setSurfaceError("Unable to open the task output.");
+      });
+    }}
+    onShowDetails={() => {
+      void openDisposableTaskDetailsWindow(state.job.jobId).catch(() => {
+        setSurfaceError("Unable to open task details.");
       });
     }}
     retrying={retrying}

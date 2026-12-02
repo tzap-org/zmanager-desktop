@@ -12,6 +12,7 @@ export type DisposableTaskPhase =
   | "paused"
   | "cancelling"
   | "succeeded"
+  | "partial"
   | "failed"
   | "cancelled"
   | "closing";
@@ -32,13 +33,6 @@ export type DisposableTaskEvent =
   | Readonly<{ type: "cancelRequested" }>
   | Readonly<{ type: "controlRejected" }>
   | Readonly<{ type: "autoCloseElapsed" }>;
-
-const TERMINAL_PHASES = new Set<DisposableTaskPhase>([
-  "succeeded",
-  "failed",
-  "cancelled",
-  "closing",
-]);
 
 export function createDisposableTask(response: StartJobResponseDto): DisposableTaskState {
   return freezeState({
@@ -61,11 +55,11 @@ export function reduceDisposableTask(
 ): DisposableTaskState {
   switch (event.type) {
     case "jobUpdated": {
-      if (event.snapshot.jobId !== state.job.jobId || TERMINAL_PHASES.has(state.phase) || BigInt(event.snapshot.revision) <= BigInt(state.job.revision)) {
+      if (event.snapshot.jobId !== state.job.jobId || state.phase === "closing" || BigInt(event.snapshot.revision) <= BigInt(state.job.revision)) {
         return state;
       }
       return freezeState({
-        phase: phaseForStatus(event.snapshot.status),
+        phase: phaseForSnapshot(event.snapshot),
         closePromptOpen: false,
         job: {
           ...event.snapshot,
@@ -100,7 +94,10 @@ export function reduceDisposableTask(
         ? freezeState({ ...state, phase: phaseForStatus(state.job.status), closePromptOpen: false })
         : state;
     case "autoCloseElapsed":
-      return state.phase === "succeeded" || state.phase === "cancelled"
+      return (state.phase === "succeeded"
+        && state.job.terminalSummary?.partial !== true
+        && state.job.terminalSummary?.warnings.length === 0)
+        || state.phase === "cancelled"
         ? freezeState({ ...state, phase: "closing", closePromptOpen: false })
         : state;
   }
@@ -131,6 +128,16 @@ function phaseForStatus(status: JobStatus): DisposableTaskPhase {
     case "cancelled":
       return "cancelled";
   }
+}
+
+function phaseForSnapshot(snapshot: DesktopJobSnapshotDto): DisposableTaskPhase {
+  const summary = snapshot.terminalSummary;
+  const hasWarnings = (summary?.warnings.length ?? 0) > 0;
+  const hasSkippedEntries = (summary?.skippedEntries ?? 0) > 0;
+  if (snapshot.status === "completed" && (summary?.partial || hasWarnings || hasSkippedEntries)) {
+    return "partial";
+  }
+  return phaseForStatus(snapshot.status);
 }
 
 function freezeState(state: {

@@ -22,7 +22,6 @@ import {
 } from "../../../app/workspaces/disposableTask";
 import { formatBytes } from "../../../app/formatting";
 import { Button } from "../../components/ui/button";
-import { ErrorDetailsPanel } from "../../components/ui/error-details-panel";
 import { HelpTooltip } from "../../components/ui/tooltip";
 
 export function DisposableTaskView({
@@ -37,6 +36,7 @@ export function DisposableTaskView({
   onRetry,
   onResume,
   onRunOutputAction,
+  onShowDetails,
   retrying = false,
   retryDisabled = false,
   surfaceError = "",
@@ -55,6 +55,7 @@ export function DisposableTaskView({
     action: DisposableTaskJobSnapshot["availableActions"][number],
     path: string,
   ): void;
+  onShowDetails?(): void;
   retrying?: boolean;
   retryDisabled?: boolean;
   surfaceError?: string;
@@ -73,10 +74,6 @@ export function DisposableTaskView({
   const failedEvent = state.job.latestFailure;
   const failureMessage =
     failedEvent?.message || "The archive job could not be completed.";
-  const failureDetail = [failedEvent?.message, failedEvent?.hint]
-    .filter((value): value is string => Boolean(value?.trim()))
-    .join("\n");
-  const hasLongFailureDetail = failureDetail.length > 180;
   const artifacts = new Map(
     state.job.outputArtifacts.map((artifact) => [artifact.artifactId, artifact]),
   );
@@ -87,6 +84,12 @@ export function DisposableTaskView({
   const canRetry = state.phase === "failed"
     && Boolean(state.job.retryDescriptor)
     && isPasswordErrorCode(failedEvent?.code);
+  const terminalSummary = state.job.terminalSummary;
+  const hasWarnings = (terminalSummary?.warnings.length ?? 0) > 0;
+  const hasSkippedEntries = (terminalSummary?.skippedEntries ?? 0) > 0;
+  const hasPartialResult = terminalSummary?.partial === true || hasSkippedEntries;
+  const showWarningSummary = state.phase === "partial"
+    || (state.phase === "succeeded" && hasWarnings);
 
   return (
     <main className="flex min-h-screen min-w-0 max-w-full h-screen max-h-screen flex-col overflow-hidden bg-slate-50 text-slate-950 dark:bg-slate-950 dark:text-slate-50">
@@ -117,7 +120,7 @@ export function DisposableTaskView({
 
       <section
         data-task-content
-        className="grid min-h-0 min-w-0 flex-1 content-start gap-5 overflow-y-auto px-5 py-5"
+        className="grid min-h-0 min-w-0 flex-1 content-start gap-4 overflow-hidden px-5 py-4"
       >
         {surfaceError ? (
           <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-800 dark:text-red-200">
@@ -131,13 +134,25 @@ export function DisposableTaskView({
               {formatClock(progress.elapsedMs)}
             </span>
           </div>
-          {state.phase === "succeeded" && state.job.terminalSummary?.partial ? (
-            <p className="mb-3 text-sm font-medium text-amber-700 dark:text-amber-300">
-              Partial result
-              {state.job.terminalSummary.skippedEntries
-                ? ` · ${state.job.terminalSummary.skippedEntries} entries skipped`
-                : ""}
-            </p>
+          {showWarningSummary ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+              <strong>
+                {hasPartialResult ? "Partial result" : "Completed with warnings"}
+                {hasSkippedEntries
+                  ? ` · ${terminalSummary?.skippedEntries} entries skipped`
+                  : hasWarnings
+                    ? ` · ${terminalSummary?.warnings.length} warnings`
+                    : ""}
+              </strong>
+              <Button
+                type="button"
+                variant="ghost"
+                size="unset"
+                onClick={() => onShowDetails?.()}
+              >
+                Show details
+              </Button>
+            </div>
           ) : null}
           {progress.currentFile ? (
             <HelpTooltip content={progress.currentFile}>
@@ -183,11 +198,15 @@ export function DisposableTaskView({
           >
             <strong className="block">Task failed</strong>
             <span>{failureMessage}</span>
-            {hasLongFailureDetail ? (
-              <ErrorDetailsPanel>{failureDetail}</ErrorDetailsPanel>
-            ) : failedEvent?.hint ? (
-              <span className="text-xs leading-5">{failedEvent.hint}</span>
-            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="unset"
+              className="justify-self-start"
+              onClick={() => onShowDetails?.()}
+            >
+              Show details
+            </Button>
           </div>
         ) : null}
         {state.closePromptOpen ? (
@@ -312,6 +331,16 @@ export function DisposableTaskView({
               </Button>
             </>
           ) : null}
+          {state.phase === "partial" ? (
+            <Button
+              type="button"
+              variant="dialogPrimary"
+              size="unset"
+              onClick={onClose}
+            >
+              Close
+            </Button>
+          ) : null}
         </div>
       </footer>
     </main>
@@ -319,13 +348,16 @@ export function DisposableTaskView({
 }
 
 function TaskState({ state }: Readonly<{ state: DisposableTaskState }>) {
-  if (state.phase === "succeeded" && state.job.terminalSummary?.partial)
+  if (state.phase === "partial") {
+    const summary = state.job.terminalSummary;
+    const hasPartialResult = summary?.partial === true || (summary?.skippedEntries ?? 0) > 0;
     return (
       <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-700 dark:text-amber-300">
         <CircleCheck className="size-4" />
-        Partial result
+        {hasPartialResult ? "Partial result" : "Completed with warnings"}
       </span>
     );
+  }
   if (state.phase === "succeeded")
     return (
       <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
@@ -376,6 +408,8 @@ function statusText(state: DisposableTaskState): string {
       return "Cancelling…";
     case "succeeded":
       return "Completed";
+    case "partial":
+      return "Partial result";
     case "failed":
       return "Failed";
     case "cancelled":
