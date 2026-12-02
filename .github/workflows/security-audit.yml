@@ -104,6 +104,7 @@ jobs:
           cargo update --package tzap-core
           cargo update --package crypto-bigint
           cargo update --package url
+          cargo update --package pin-project-lite
       - name: Audit resolved core lockfile
         working-directory: .audit/core
         run: cargo audit --deny yanked --file Cargo.lock

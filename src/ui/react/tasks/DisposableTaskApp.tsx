@@ -120,7 +120,7 @@ export function DisposableTaskView({
 
       <section
         data-task-content
-        className="grid min-h-0 min-w-0 flex-1 content-start gap-4 overflow-hidden px-5 py-4"
+        className="grid min-h-0 min-w-0 flex-1 content-start gap-4 overflow-x-hidden overflow-y-auto px-5 py-4"
       >
         {surfaceError ? (
           <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-800 dark:text-red-200">

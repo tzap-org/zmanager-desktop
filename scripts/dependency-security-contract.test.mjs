@@ -27,6 +27,7 @@ test("security workflow blocks all npm advisories and audits every desktop Rust 
   assert.ok(workflow.includes("cargo update --package tzap-core"));
   assert.ok(workflow.includes("cargo update --package crypto-bigint"));
   assert.ok(workflow.includes("cargo update --package url"));
+  assert.ok(workflow.includes("cargo update --package pin-project-lite"));
   assert.ok(workflow.includes("cargo audit --deny yanked --file Cargo.lock"));
   assert.doesNotMatch(workflow, /continue-on-error|--ignore|\|\| true/);
   assert.doesNotMatch(workflow, /--ignore|audit-level=(?:moderate|high|critical)/);
@@ -134,6 +135,7 @@ test("the product lockfile uses the reviewed codec sources and excludes yanked c
   assert.deepEqual(versions("zstd"), ["0.14.3"]);
   assert.deepEqual(versions("zstd-safe"), ["8.2.0"]);
   assert.deepEqual(versions("crypto-bigint"), ["0.7.11"]);
+  assert.deepEqual(versions("pin-project-lite"), ["0.2.19"]);
   assert.deepEqual(versions("url"), ["2.5.9"]);
 });
 

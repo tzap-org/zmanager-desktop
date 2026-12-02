@@ -10,6 +10,10 @@ export const normalizeWorkspacePath = (path) => path.replaceAll("\\", "/");
 
 export function sourceViolations(path, text, allowance = null) {
   const errors = [];
+  const diagnosticListenerCalls = [
+    'target.addEventListener("error", onError)',
+    'target.addEventListener("unhandledrejection", onUnhandledRejection)',
+  ];
   const checks = [
     [/navigator\s*\.\s*(?:userAgent|platform|userAgentData)/g, "frontend OS detection"],
     [/(?:innerHTML\s*=|insertAdjacentHTML\s*\(|document\s*\.\s*createElement\s*\(|ReactDOM\s*\.\s*render\s*\()/g, "imperative HTML rendering"],
@@ -17,8 +21,15 @@ export function sourceViolations(path, text, allowance = null) {
   ];
   for (const [pattern, label] of checks) if (pattern.test(text)) errors.push(`${path}: forbidden ${label}`);
   const eventListeners = count(text, /addEventListener\s*\(/g);
+  const allowedDiagnosticListeners = path === "src/desktop/diagnostics.ts"
+    && diagnosticListenerCalls.every((call) => text.includes(call))
+    ? diagnosticListenerCalls.length
+    : 0;
   const inlineStyles = count(text, /\bstyle\s*=\s*\{/g);
-  if (eventListeners > (allowance?.eventListeners ?? 0)) errors.push(`${path}: ${eventListeners} standalone DOM listeners exceed allowance`);
+  if (eventListeners > (allowance?.eventListeners ?? allowedDiagnosticListeners)) errors.push(`${path}: ${eventListeners} standalone DOM listeners exceed allowance`);
+  if (path === "src/desktop/diagnostics.ts" && allowedDiagnosticListeners !== eventListeners) {
+    errors.push(`${path}: only the paired global error telemetry listeners are allowed`);
+  }
   if (inlineStyles > (allowance?.inlineStyles ?? 0)) errors.push(`${path}: ${inlineStyles} inline styles exceed allowance`);
   if (allowance && hash(text) !== allowance.sha256) {
     if (eventListeners >= allowance.eventListeners && allowance.eventListeners > 0) errors.push(`${path}: modified legacy surface did not shrink DOM listeners`);

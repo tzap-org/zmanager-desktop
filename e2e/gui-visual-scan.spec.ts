@@ -626,7 +626,10 @@ test("secondary GUI surfaces have visible, bounded controls", async ({ page }) =
     }
     return lines.join("\n").trim();
   });
-  expect(copiedDiagnostics).toBe(visibleDiagnostics);
+  expect(copiedDiagnostics.startsWith(visibleDiagnostics)).toBe(true);
+  expect(copiedDiagnostics.slice(visibleDiagnostics.length).trim()).toMatch(
+    /^(?:Recent activity unavailable\.|Recent application events\()/,
+  );
   expect(copiedDiagnostics).not.toContain("customOutputFolderPath");
   expect(copiedDiagnostics).not.toContain("password");
   expect(copiedDiagnostics).not.toContain("C:/Users/");

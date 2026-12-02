@@ -419,7 +419,15 @@ private func promiseReleaseCallback(_: UnsafeMutableRawPointer?) {}
         )
     }
     #expect(status == MacOSFFIErrorMapping.systemError)
-    #expect(state.payload == nil)
+    #expect(state.payload != nil)
+    if let payload = state.payload,
+       let details = try? JSONSerialization.jsonObject(with: payload) as? [String: String] {
+        #expect(details["errorMessage"] == "invalidToken")
+        #expect(details["correlationId"]?.isEmpty == false)
+        #expect(details.values.allSatisfy { !$0.contains("../not-a-token") })
+    } else {
+        Issue.record("invalid-token failures should return structured, secret-free diagnostics")
+    }
 }
 
 @Test @MainActor func nativePromiseDragRejectsMalformedRequestsBeforeTouchingAppKit() {

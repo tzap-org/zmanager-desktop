@@ -26,6 +26,18 @@ test("rejects imperative GUI, inline styles, and standalone DOM wiring", () => {
   assert.match(result, /inline styles/);
 });
 
+test("allows only the paired app-wide error telemetry listeners", () => {
+  const telemetry = [
+    'target.addEventListener("error", onError);',
+    'target.addEventListener("unhandledrejection", onUnhandledRejection);',
+  ].join("\n");
+  assert.deepEqual(sourceViolations("src/desktop/diagnostics.ts", telemetry), []);
+  assert.match(
+    sourceViolations("src/desktop/diagnostics.ts", `${telemetry}\ntarget.addEventListener("click", handler);`).join("\n"),
+    /DOM listeners exceed allowance/,
+  );
+});
+
 test("a changed legacy surface must shrink its allowed violations", () => {
   const text = "root.addEventListener('click', f);";
   const result = sourceViolations("legacy.ts", text, { sha256: "not-the-hash", eventListeners: 1, inlineStyles: 0 }).join("\n");

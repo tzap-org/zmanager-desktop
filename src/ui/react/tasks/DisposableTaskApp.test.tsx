@@ -76,7 +76,7 @@ describe("disposable task view", () => {
     expect(html).toContain("Starting…");
     expect(html).toContain('aria-label="Task progress"');
     expect(html).toContain('data-task-content="true"');
-    expect(html).toContain("overflow-hidden");
+    expect(html).toContain("overflow-x-hidden overflow-y-auto");
     expect(html).not.toContain("Archive Options");
   });
 
