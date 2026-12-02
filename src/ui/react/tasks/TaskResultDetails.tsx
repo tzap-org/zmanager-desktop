@@ -1,9 +1,9 @@
-import type { DesktopJobSnapshotDto } from "../../../api/types";
+import type { DisposableTaskJobSnapshot } from "../../../app/workspaces/disposableTask";
 import { ErrorDetailsPanel } from "../../components/ui/error-details-panel";
 
 export function TaskResultDetails({
   snapshot,
-}: Readonly<{ snapshot: DesktopJobSnapshotDto }>) {
+}: Readonly<{ snapshot: DisposableTaskJobSnapshot }>) {
   const summary = snapshot.terminalSummary;
   const warnings = summary?.warnings ?? [];
   const failure = snapshot.latestFailure;

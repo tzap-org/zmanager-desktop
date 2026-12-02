@@ -15,7 +15,7 @@ describe("disposable task view", () => {
     });
     const state = {
       ...initial,
-      phase: "succeeded" as const,
+      phase: "partial" as const,
       job: {
         ...initial.job,
         status: "completed" as const,
@@ -46,7 +46,7 @@ describe("disposable task view", () => {
 
     expect(html).toContain("Partial result");
     expect(html).toContain("2 entries skipped");
-    expect(html).not.toContain(">Completed</span>");
+    expect(html).toContain("Show details");
   });
 
   it("renders an isolated compact job surface", () => {
@@ -76,7 +76,7 @@ describe("disposable task view", () => {
     expect(html).toContain("Starting…");
     expect(html).toContain('aria-label="Task progress"');
     expect(html).toContain('data-task-content="true"');
-    expect(html).toContain("overflow-y-auto");
+    expect(html).toContain("overflow-hidden");
     expect(html).not.toContain("Archive Options");
   });
 
@@ -177,11 +177,11 @@ describe("disposable task view", () => {
 
     expect(html).toContain("Retry with password");
     expect(html).toContain("Open output");
-    expect(html).toContain("Try again with the archive password.");
-    expect(html).not.toContain('data-dialog-nested-scroll="details"');
+    expect(html).toContain("Show details");
+    expect(html).not.toContain("Try again with the archive password.");
   });
 
-  it("bounds long failure details in the explicitly marked nested panel", () => {
+  it("routes long failure details to the separate details window", () => {
     const initial = createDisposableTask({
       jobId: "long-failed-job",
       kind: "zipExtract",
@@ -218,9 +218,8 @@ describe("disposable task view", () => {
       onRunOutputAction() {},
     }));
 
-    expect(html).toContain('data-dialog-nested-scroll="details"');
-    expect(html).toContain("max-h-40");
+    expect(html).toContain("Show details");
     expect(html).toContain(message);
-    expect(html).toContain(hint);
+    expect(html).not.toContain(hint);
   });
 });

@@ -6,6 +6,14 @@ import type {
   StartJobResponseDto,
 } from "../../api/types";
 
+const TERMINAL_PHASES = new Set<DisposableTaskPhase>([
+  "succeeded",
+  "partial",
+  "failed",
+  "cancelled",
+  "closing",
+]);
+
 export type DisposableTaskPhase =
   | "starting"
   | "running"
@@ -55,7 +63,9 @@ export function reduceDisposableTask(
 ): DisposableTaskState {
   switch (event.type) {
     case "jobUpdated": {
-      if (event.snapshot.jobId !== state.job.jobId || state.phase === "closing" || BigInt(event.snapshot.revision) <= BigInt(state.job.revision)) {
+      const terminalStatusChanged = TERMINAL_PHASES.has(state.phase)
+        && event.snapshot.status !== state.job.status;
+      if (event.snapshot.jobId !== state.job.jobId || state.phase === "closing" || terminalStatusChanged || BigInt(event.snapshot.revision) <= BigInt(state.job.revision)) {
         return state;
       }
       return freezeState({
@@ -94,10 +104,7 @@ export function reduceDisposableTask(
         ? freezeState({ ...state, phase: phaseForStatus(state.job.status), closePromptOpen: false })
         : state;
     case "autoCloseElapsed":
-      return (state.phase === "succeeded"
-        && state.job.terminalSummary?.partial !== true
-        && state.job.terminalSummary?.warnings.length === 0)
-        || state.phase === "cancelled"
+      return state.phase === "succeeded" || state.phase === "cancelled"
         ? freezeState({ ...state, phase: "closing", closePromptOpen: false })
         : state;
   }
