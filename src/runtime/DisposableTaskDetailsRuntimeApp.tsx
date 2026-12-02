@@ -3,6 +3,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import { getJobSnapshot } from "../api/commands";
 import type { DesktopJobSnapshotDto } from "../api/types";
+import { diagnosticErrorFields, persistDiagnosticEvent } from "../desktop/diagnostics";
 import { TaskResultDetails } from "../ui/react/tasks/TaskResultDetails";
 
 export function DisposableTaskDetailsRuntimeApp() {
@@ -13,13 +14,41 @@ export function DisposableTaskDetailsRuntimeApp() {
   useEffect(() => {
     if (!jobId) {
       setError("Task details are unavailable because the job ID is missing.");
+      void persistDiagnosticEvent({
+        scope: "disposableTaskDetails",
+        name: "snapshotLoadFailed",
+        fields: { failureCategory: "missingJobId" },
+      }).catch(() => {});
       return;
     }
     let disposed = false;
+    void persistDiagnosticEvent({
+      scope: "disposableTaskDetails",
+      name: "snapshotLoadStarted",
+      fields: { jobId },
+    }).catch(() => {});
     void getJobSnapshot({ jobId }).then((job) => {
-      if (!disposed) setSnapshot(job);
-    }).catch(() => {
+      if (disposed) return;
+      setSnapshot(job);
+      void persistDiagnosticEvent({
+        scope: "disposableTaskDetails",
+        name: "snapshotLoaded",
+        fields: { jobId, status: job.status },
+      }).catch(() => {});
+    }).catch((error: unknown) => {
       if (!disposed) setError("Unable to load task details.");
+      const errorFields = diagnosticErrorFields(error);
+      void persistDiagnosticEvent({
+        scope: "disposableTaskDetails",
+        name: "snapshotLoadFailed",
+        fields: {
+          ...errorFields,
+          failureCategory: /permission|not allowed|denied|not permitted/i.test(errorFields.errorMessage)
+            ? "permissionDenied"
+            : "snapshotUnavailable",
+          jobId,
+        },
+      }).catch(() => {});
     });
     return () => {
       disposed = true;

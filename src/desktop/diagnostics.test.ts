@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createDesktopDiagnosticRecorder } from "./diagnostics";
+import { createDesktopDiagnosticRecorder, diagnosticErrorFields } from "./diagnostics";
 
 describe("desktop diagnostics", () => {
   it("forwards structured events in the desktop runtime", async () => {
@@ -34,5 +34,18 @@ describe("desktop diagnostics", () => {
     recorder.record({ scope: "startup", name: "ignored" });
 
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("records useful error details while scrubbing local paths", () => {
+    const fields = diagnosticErrorFields({
+      name: "NativeError",
+      message: "Unable to open /Users/frankzhu/private/archive.tzap",
+      stack: "NativeError: failed\n    at open (/Users/frankzhu/project/src/desktop/details.ts:42:7)",
+    });
+
+    expect(fields.errorName).toBe("NativeError");
+    expect(fields.errorMessage).toBe("Unable to open <local-path>");
+    expect(fields.errorStack).toContain("details.ts:42:7");
+    expect(fields.errorStack).not.toContain("/Users/frankzhu");
   });
 });

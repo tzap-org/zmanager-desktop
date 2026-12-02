@@ -188,6 +188,8 @@ fn main() {
                     "main"
                 } else if window.label().starts_with("task-") {
                     "disposableTask"
+                } else if window.label().starts_with("details-") {
+                    "disposableTaskDetails"
                 } else {
                     "other"
                 };

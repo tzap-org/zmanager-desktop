@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "disposable-task-details-window",
+  "description": "Allow task details windows to read a job snapshot and record diagnostic events.",
+  "windows": ["details-*"],
+  "platforms": ["windows", "linux", "macOS"],
+  "permissions": [
+    "allow-get-job-snapshot",
+    "allow-record-diagnostic-event",
+    "core:default",
+    "core:window:allow-close"
+  ]
+}

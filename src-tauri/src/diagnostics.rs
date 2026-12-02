@@ -19,6 +19,7 @@ const MAX_PENDING_EVENTS: usize = 128;
 const MAX_FIELDS: usize = 24;
 const MAX_NAME_CHARS: usize = 64;
 const MAX_STRING_CHARS: usize = 256;
+const MAX_ERROR_STACK_CHARS: usize = 4096;
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -227,17 +228,18 @@ fn sanitize_fields(input: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
             } else if is_path_key(&safe_key) {
                 Value::String("[REDACTED_PATH]".to_string())
             } else {
-                sanitize_value(value)
+                let max_chars = if safe_key == "errorStack" { MAX_ERROR_STACK_CHARS } else { MAX_STRING_CHARS };
+                sanitize_value(value, max_chars)
             };
             (safe_key, safe_value)
         })
         .collect()
 }
 
-fn sanitize_value(value: Value) -> Value {
+fn sanitize_value(value: Value, max_string_chars: usize) -> Value {
     match value {
         Value::Null | Value::Bool(_) | Value::Number(_) => value,
-        Value::String(value) => Value::String(value.chars().take(MAX_STRING_CHARS).collect()),
+        Value::String(value) => Value::String(value.chars().take(max_string_chars).collect()),
         Value::Array(_) | Value::Object(_) => Value::String("[UNSUPPORTED]".to_string()),
     }
 }
@@ -317,6 +319,17 @@ mod tests {
         assert!(!serde_json::to_string(&sanitized).unwrap().contains("do-not-write"));
         assert!(!serde_json::to_string(&sanitized).unwrap().contains("opaque-token"));
         assert!(!serde_json::to_string(&sanitized).unwrap().contains("C:/private/file.zip"));
+    }
+
+    #[test]
+    fn preserves_long_error_stacks_without_expanding_other_fields() {
+        let sanitized = sanitize_fields(fields([
+            ("errorStack", Value::String("s".repeat(MAX_ERROR_STACK_CHARS + 1))),
+            ("description", Value::String("d".repeat(MAX_ERROR_STACK_CHARS + 1))),
+        ]));
+
+        assert_eq!(sanitized["errorStack"].as_str().unwrap().chars().count(), MAX_ERROR_STACK_CHARS);
+        assert_eq!(sanitized["description"].as_str().unwrap().chars().count(), MAX_STRING_CHARS);
     }
 
     #[test]
