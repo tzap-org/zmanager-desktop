@@ -142,6 +142,37 @@ function Stop-InstalledAppProcesses {
     }
 }
 
+function Remove-StandaloneArtifactDirectory {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+        [int]$MaxAttempts = 8
+    )
+
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        if (-not (Test-Path -LiteralPath $Path)) {
+            return $true
+        }
+
+        try {
+            Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+            return $true
+        } catch {
+            if ($attempt -eq $MaxAttempts) {
+                Write-Warning "Could not fully remove standalone E2E artifacts after $MaxAttempts attempts. The runner will clean the remaining temporary files: $Path. Last error: $($_.Exception.Message)"
+                return $false
+            }
+
+            # Windows can briefly report a directory as non-empty while a
+            # child process or filesystem filter is still releasing entries.
+            $delayMs = [int][Math]::Min(4000, 250 * [Math]::Pow(2, $attempt - 1))
+            Start-Sleep -Milliseconds $delayMs
+        }
+    }
+
+    return $false
+}
+
 $resolvedArchitecture = Resolve-TargetArchitecture -RequestedArchitecture $Architecture
 $targetTriple = if ($resolvedArchitecture -eq "arm64") {
     "aarch64-pc-windows-msvc"
@@ -347,7 +378,9 @@ try {
         $exitCode = 1
     }
     if (-not $KeepArtifacts -and $exitCode -eq 0 -and (Test-Path -LiteralPath $artifactRoot)) {
-        Remove-Item -LiteralPath $artifactRoot -Recurse -Force
+        if (-not (Remove-StandaloneArtifactDirectory -Path $artifactRoot)) {
+            Write-Host "Standalone E2E artifacts remain at: $artifactRoot"
+        }
     } else {
         Write-Host "Standalone E2E artifacts: $artifactRoot"
     }

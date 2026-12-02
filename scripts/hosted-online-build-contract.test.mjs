@@ -87,6 +87,10 @@ test("Windows build entry points keep local E2E on staging and production explic
   assert.match(standaloneRunner, /uninstall\.exe/u);
   assert.match(standaloneRunner, /zmanager-diagnostics\.log/u);
   assert.match(standaloneRunner, /artifact-metadata\.json/u);
+  assert.match(standaloneRunner, /function Remove-StandaloneArtifactDirectory/u);
+  assert.match(standaloneRunner, /Remove-Item -LiteralPath \$Path -Recurse -Force -ErrorAction Stop/u);
+  assert.match(standaloneRunner, /Could not fully remove standalone E2E artifacts after \$MaxAttempts attempts/u);
+  assert.match(standaloneRunner, /Remove-StandaloneArtifactDirectory -Path \$artifactRoot/u);
   assert.doesNotMatch(standaloneRunner, /test-windows-protocol-registration\.ps1[\s\S]{0,200}\$LASTEXITCODE/u);
   assert.doesNotMatch(standaloneRunner, /tauri\.gui\.conf\.json/u);
   assert.match(browserObserver, /UIAutomationClient/u);
