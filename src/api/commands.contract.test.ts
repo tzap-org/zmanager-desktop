@@ -48,15 +48,18 @@ const COMMAND_WRAPPERS = [
     request: {
       scope: "quickAction",
       name: "requestReceived",
+      level: "error",
       fields: { action: "compressZip", pathCount: 2 },
     },
     call: () => api.recordDiagnosticEvent({
       scope: "quickAction",
       name: "requestReceived",
+      level: "error",
       fields: { action: "compressZip", pathCount: 2 },
     }),
   },
   { command: "diagnostic_log_info", call: () => api.fetchDiagnosticLogInfo() },
+  { command: "diagnostic_log_tail", call: () => api.fetchDiagnosticLogTail() },
   { command: "quick_action_startup_state", call: () => api.fetchQuickActionStartupState() },
   {
     command: "native_frontend_ready",

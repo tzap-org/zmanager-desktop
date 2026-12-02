@@ -18,14 +18,16 @@ const MAX_LOG_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PENDING_EVENTS: usize = 128;
 const MAX_FIELDS: usize = 24;
 const MAX_NAME_CHARS: usize = 64;
-const MAX_STRING_CHARS: usize = 256;
-const MAX_ERROR_STACK_CHARS: usize = 4096;
+const MAX_STRING_CHARS: usize = 8_192;
+const MAX_ERROR_STACK_CHARS: usize = 32_768;
+const MAX_RECENT_ENTRIES: usize = 300;
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticEventRequest {
     pub scope: String,
     pub name: String,
+    pub level: Option<String>,
     #[serde(default)]
     pub fields: BTreeMap<String, Value>,
 }
@@ -37,6 +39,13 @@ pub struct DiagnosticLogInfoDto {
     pub path: Option<String>,
     pub session_id: String,
     pub location: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticLogTailDto {
+    pub entries: Vec<String>,
+    pub finder_extension_entries: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -61,7 +70,7 @@ struct DiagnosticLogEntry<'a> {
     session_id: &'a str,
     process_id: u32,
     sequence: u64,
-    level: &'static str,
+    level: String,
     scope: String,
     name: String,
     fields: BTreeMap<String, Value>,
@@ -127,6 +136,10 @@ impl DiagnosticLog {
     }
 
     pub fn record(&self, scope: impl Into<String>, name: impl Into<String>, fields: BTreeMap<String, Value>) -> io::Result<()> {
+        self.record_with_level("info", scope, name, fields)
+    }
+
+    pub fn record_with_level(&self, level: &str, scope: impl Into<String>, name: impl Into<String>, fields: BTreeMap<String, Value>) -> io::Result<()> {
         let mut state = self.inner.lock().expect("diagnostic log lock poisoned");
         state.sequence = state.sequence.saturating_add(1);
         let entry = DiagnosticLogEntry {
@@ -134,7 +147,10 @@ impl DiagnosticLog {
             session_id: &self.session_id,
             process_id: self.process_id,
             sequence: state.sequence,
-            level: "info",
+            level: match level {
+                "debug" | "info" | "warn" | "error" => level.to_string(),
+                _ => "info".to_string(),
+            },
             scope: sanitize_name(scope.into()),
             name: sanitize_name(name.into()),
             fields: sanitize_fields(fields),
@@ -150,6 +166,27 @@ impl DiagnosticLog {
             state.pending_lines.push(line);
         }
         Ok(())
+    }
+
+    pub fn recent_lines(&self, limit: usize) -> io::Result<Vec<String>> {
+        let state = self.inner.lock().expect("diagnostic log lock poisoned");
+        let Some(path) = state.path.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let limit = limit.clamp(1, MAX_RECENT_ENTRIES);
+        let previous_path = path.with_file_name(PREVIOUS_LOG_FILE_NAME);
+        let mut lines = Vec::new();
+        for source in [&previous_path, path] {
+            if !source.exists() {
+                continue;
+            }
+            let contents = fs::read_to_string(source)?;
+            lines.extend(contents.lines().map(str::to_owned));
+        }
+        if lines.len() > limit {
+            lines.drain(..lines.len() - limit);
+        }
+        Ok(lines)
     }
 
     pub fn info(&self) -> DiagnosticLogInfoDto {
@@ -181,12 +218,22 @@ impl DiagnosticLog {
 
 #[tauri::command]
 pub fn record_diagnostic_event(request: DiagnosticEventRequest, state: State<'_, DiagnosticLog>) -> Result<(), crate::error::CommandErrorDto> {
-    state.record(request.scope, request.name, request.fields).map_err(|_| crate::error::CommandErrorDto::io_error("Unable to write diagnostics", true))
+    state
+        .record_with_level(request.level.as_deref().unwrap_or("info"), request.scope, request.name, request.fields)
+        .map_err(|_| crate::error::CommandErrorDto::io_error("Unable to write diagnostics", true))
 }
 
 #[tauri::command]
 pub fn diagnostic_log_info(state: State<'_, DiagnosticLog>) -> DiagnosticLogInfoDto {
     state.info()
+}
+
+#[tauri::command]
+pub fn diagnostic_log_tail(state: State<'_, DiagnosticLog>) -> Result<DiagnosticLogTailDto, crate::error::CommandErrorDto> {
+    state
+        .recent_lines(MAX_RECENT_ENTRIES)
+        .map(|entries| DiagnosticLogTailDto { entries, finder_extension_entries: crate::platform::recent_finder_extension_log_lines(MAX_RECENT_ENTRIES) })
+        .map_err(|_| crate::error::CommandErrorDto::io_error("Unable to read diagnostics", true))
 }
 
 pub fn fields<const N: usize>(entries: [(&str, Value); N]) -> BTreeMap<String, Value> {
@@ -239,9 +286,70 @@ fn sanitize_fields(input: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
 fn sanitize_value(value: Value, max_string_chars: usize) -> Value {
     match value {
         Value::Null | Value::Bool(_) | Value::Number(_) => value,
-        Value::String(value) => Value::String(value.chars().take(max_string_chars).collect()),
+        Value::String(value) => Value::String(sanitize_diagnostic_text(value, max_string_chars)),
         Value::Array(_) | Value::Object(_) => Value::String("[UNSUPPORTED]".to_string()),
     }
+}
+
+fn sanitize_diagnostic_text(mut value: String, max_chars: usize) -> String {
+    for variable in ["HOME", "USERPROFILE"] {
+        if let Some(home) = std::env::var_os(variable).filter(|path| !path.is_empty()) {
+            let home = home.to_string_lossy();
+            if !home.is_empty() {
+                value = value.replace(home.as_ref(), "<home>");
+            }
+        }
+    }
+    for marker in ["password", "passphrase", "secret", "token", "authorization", "api_key", "api-key"] {
+        let mut cursor = 0;
+        loop {
+            let lower = value.to_ascii_lowercase();
+            let Some(start) = lower[cursor..].find(marker).map(|offset| cursor + offset) else { break };
+            let mut value_start = start + marker.len();
+            while value.as_bytes().get(value_start).is_some_and(u8::is_ascii_whitespace) {
+                value_start += 1;
+            }
+            if !matches!(value.as_bytes().get(value_start), Some(b'=' | b':')) {
+                cursor = start + marker.len();
+                if cursor >= value.len() {
+                    break;
+                }
+                continue;
+            }
+            value_start += 1;
+            while value.as_bytes().get(value_start).is_some_and(u8::is_ascii_whitespace) {
+                value_start += 1;
+            }
+            let mut value_end = value_start;
+            while value.as_bytes().get(value_end).is_some_and(|byte| !byte.is_ascii_whitespace() && !matches!(*byte, b',' | b';')) {
+                value_end += 1;
+            }
+            if value_end == value_start {
+                cursor = value_start;
+                if cursor >= value.len() {
+                    break;
+                }
+                continue;
+            }
+            value.replace_range(value_start..value_end, "[REDACTED]");
+            cursor = value_start + "[REDACTED]".len();
+            if cursor >= value.len() {
+                break;
+            }
+        }
+    }
+    let lower = value.to_ascii_lowercase();
+    if let Some(start) = lower.find("bearer ") {
+        let token_start = start + "bearer ".len();
+        let mut token_end = token_start;
+        while value.as_bytes().get(token_end).is_some_and(|byte| !byte.is_ascii_whitespace() && !matches!(*byte, b',' | b';')) {
+            token_end += 1;
+        }
+        if token_end > token_start {
+            value.replace_range(token_start..token_end, "[REDACTED]");
+        }
+    }
+    value.chars().take(max_chars).collect()
 }
 
 fn sanitize_name(value: String) -> String {
@@ -298,6 +406,27 @@ mod tests {
     }
 
     #[test]
+    fn persists_error_levels_and_returns_recent_events_for_export() {
+        let directory = unique_temp_directory("recent-events");
+        let log = DiagnosticLog::new();
+        log.activate(&directory, "user").unwrap();
+        log.record_with_level(
+            "error",
+            "contextMenu",
+            "actionDispatchFailed",
+            fields([("action", Value::String("compressTzap".to_string())), ("errorStack", Value::String("stack frame".to_string()))]),
+        )
+        .unwrap();
+
+        let lines = log.recent_lines(10).unwrap();
+        let event: Value = serde_json::from_str(lines.last().unwrap()).unwrap();
+        assert_eq!(event["level"], "error");
+        assert_eq!(event["fields"]["action"], "compressTzap");
+        assert_eq!(event["fields"]["errorStack"], "stack frame");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn redacts_sensitive_fields_and_rejects_nested_payloads() {
         let sanitized = sanitize_fields(fields([
             ("password", Value::String("do-not-write".to_string())),
@@ -319,6 +448,13 @@ mod tests {
         assert!(!serde_json::to_string(&sanitized).unwrap().contains("do-not-write"));
         assert!(!serde_json::to_string(&sanitized).unwrap().contains("opaque-token"));
         assert!(!serde_json::to_string(&sanitized).unwrap().contains("C:/private/file.zip"));
+    }
+
+    #[test]
+    fn redacts_credentials_embedded_in_error_text() {
+        let sanitized =
+            sanitize_fields(fields([("errorMessage", Value::String("request failed password=hunter2 Authorization=secret Bearer abc123".to_string()))]));
+        assert_eq!(sanitized["errorMessage"], "request failed password=[REDACTED] Authorization=[REDACTED] Bearer [REDACTED]");
     }
 
     #[test]

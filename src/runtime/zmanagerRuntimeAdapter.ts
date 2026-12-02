@@ -32,6 +32,7 @@ import {
   buildSourceContextMenuItems,
   buildStartupContextMenuItems,
   type ContextMenuActionPayload,
+  type ContextMenuItem,
 } from "../app/commands/contextMenuModel";
 import {
   createArchiveLoadController,
@@ -391,7 +392,12 @@ import {
 } from "../desktop/disposableTaskWindow";
 import {
   createDesktopDiagnosticRecorder,
+  diagnosticErrorFields,
+  formatDiagnosticLogTail,
+  formatFinderExtensionLog,
   persistDiagnosticEvent,
+  readDiagnosticLogTail,
+  installGlobalErrorDiagnostics,
 } from "../desktop/diagnostics";
 import {
   createBrowserDocumentAdapter,
@@ -524,6 +530,7 @@ const disposableTaskLifecycle = createDisposableTaskLifecycle();
 const processJobs = createProcessJobAccounting();
 const mainWindowSubmissionGuard = createMainWindowSubmissionGuard();
 const diagnostics = createDesktopDiagnosticRecorder();
+installGlobalErrorDiagnostics(diagnostics);
 diagnostics.record({
   scope: "frontend",
   name: "runtimeAdapterLoaded",
@@ -604,6 +611,7 @@ const reactRuntimeStore = createReactRuntimeStore({
 const contextMenuRuntime = createRuntimeContextMenu({
   publishSnapshot: () => reactRuntimeStore.publishSnapshot(),
 });
+const contextMenuOrigins = new Map<number, string>();
 const appTimers = createAppTimers({
   createPlanDebounceMs: 350,
   archiveSearchDebounceMs: 200,
@@ -2418,10 +2426,57 @@ function handleReactDesktopIntent(intent: ZManagerDesktopIntent) {
 }
 
 function handleReactContextMenuIntent(intent: ZManagerContextMenuIntent) {
-  contextMenuRuntime.handleIntent(intent, (payload) => handleContextMenuAction(
-    payload,
-    intent.type === "action" ? intent.extractPassword : undefined,
-  ));
+  const snapshot = contextMenuRuntime.getSnapshot();
+  if (intent.type === "hide") {
+    diagnostics.record({
+      scope: "contextMenu",
+      name: "dismissed",
+      fields: {
+        menuId: snapshot.id,
+        origin: contextMenuOrigins.get(snapshot.id) ?? "unknown",
+        reason: intent.reason ?? "unspecified",
+      },
+    });
+  }
+  if (intent.type === "action") {
+    const selectedIndex = snapshot.visible
+      ? snapshot.items.findIndex((item) =>
+          (item.type === "action" || item.type === "checkbox")
+          && item.payload.action === intent.payload.action
+          && JSON.stringify(item.payload) === JSON.stringify(intent.payload),
+        )
+      : -1;
+    const selectedItem = snapshot.visible && selectedIndex >= 0
+      ? snapshot.items[selectedIndex]
+      : undefined;
+    diagnostics.record({
+      scope: "contextMenu",
+      name: "itemSelected",
+      fields: {
+        menuId: snapshot.id,
+        origin: contextMenuOrigins.get(snapshot.id) ?? "unknown",
+        action: intent.payload.action,
+        itemLabel: selectedItem?.type === "action" || selectedItem?.type === "checkbox"
+          ? selectedItem.label
+          : "unknown",
+        itemIndex: selectedIndex,
+      },
+    });
+  }
+  try {
+    contextMenuRuntime.handleIntent(intent, (payload) => handleContextMenuAction(
+      payload,
+      intent.type === "action" ? intent.extractPassword : undefined,
+    ));
+  } catch (error) {
+    diagnostics.record({
+      level: "error",
+      scope: "contextMenu",
+      name: "intentFailed",
+      fields: { ...diagnosticErrorFields(error), intentType: intent.type },
+    });
+    throw error;
+  }
 }
 
 function handleArchiveDetailsAction(action: string) {
@@ -3287,8 +3342,42 @@ function resetTableColumnWidth(columnId: ArchiveTableColumnId) {
   setTableColumnWidth(columnId, column.width);
 }
 
+function showLoggedContextMenu(
+  origin: string,
+  x: number,
+  y: number,
+  items: readonly ContextMenuItem[],
+) {
+  contextMenuRuntime.show(x, y, items);
+  const snapshot = contextMenuRuntime.getSnapshot();
+  if (!snapshot.visible) return;
+  contextMenuOrigins.set(snapshot.id, origin);
+  while (contextMenuOrigins.size > 128) {
+    const oldest = contextMenuOrigins.keys().next().value;
+    if (oldest === undefined) break;
+    contextMenuOrigins.delete(oldest);
+  }
+  const menuActions = items.flatMap((item) =>
+    item.type === "action" || item.type === "checkbox"
+      ? [item.payload.action]
+      : [],
+  );
+  diagnostics.record({
+    scope: "contextMenu",
+    name: "shown",
+    fields: {
+      menuId: snapshot.id,
+      origin,
+      itemCount: items.length,
+      actionIds: menuActions.join(","),
+      pointerX: x,
+      pointerY: y,
+    },
+  });
+}
+
 function showStartupContextMenu(x: number, y: number) {
-  contextMenuRuntime.show(x, y, buildStartupContextMenuItems({
+  showLoggedContextMenu("archive.startup", x, y, buildStartupContextMenuItems({
     translator: displayContext.translator,
     canPastePath: canReadClipboard(),
     recentArchiveHistory: pathHistoryStore.getSnapshot().recentArchiveHistory,
@@ -3302,7 +3391,7 @@ function showFolderContextMenu(folderPath: string, x: number, y: number, entryPa
       path: entryPath,
     }));
   }
-  contextMenuRuntime.show(x, y, buildArchiveFolderContextMenuItems({
+  showLoggedContextMenu("archive.folder", x, y, buildArchiveFolderContextMenuItems({
     translator: displayContext.translator,
     folderPath,
     entryPath,
@@ -3320,7 +3409,7 @@ function showEntryContextMenu(entryPath: string, x: number, y: number) {
   }
   const entry = getEntryByPath(entryPath);
   const selectedCount = getSelectedEntryPaths().length;
-  contextMenuRuntime.show(x, y, buildArchiveEntryContextMenuItems({
+  showLoggedContextMenu("archive.entry", x, y, buildArchiveEntryContextMenuItems({
     translator: displayContext.translator,
     entryPath,
     canOpenInside: entry?.kind === "directory",
@@ -3334,7 +3423,7 @@ function showEntryContextMenu(entryPath: string, x: number, y: number) {
 
 function showTableHeaderContextMenu(x: number, y: number, selectedColumnId?: ArchiveTableColumnId) {
   const snapshot = archiveWorkspace.getSnapshot();
-  contextMenuRuntime.show(x, y, buildArchiveHeaderContextMenuItems({
+  showLoggedContextMenu("archive.header", x, y, buildArchiveHeaderContextMenuItems({
     translator: displayContext.translator,
     tableColumnSettings: snapshot.view.tableColumns,
     selectedColumnId,
@@ -3348,7 +3437,7 @@ function showCreateTableHeaderContextMenu(
   selectedColumnId?: CreateSourceColumnId,
 ) {
   const snapshot = createWorkspace.getSnapshot();
-  contextMenuRuntime.show(x, y, buildCreateHeaderContextMenuItems({
+  showLoggedContextMenu("create.header", x, y, buildCreateHeaderContextMenuItems({
     translator: displayContext.translator,
     tableColumnSettings: snapshot.view.columnSettings,
     selectedColumnId,
@@ -3380,7 +3469,7 @@ function showCompressRowContextMenuForPath(
     .filter((candidate): candidate is CompressPlanRow => Boolean(candidate));
   const canInclude = contextRows.some((compressRow) => compressRowInclusionState(compressRow) !== "included");
   const canExclude = contextRows.some((compressRow) => compressRowInclusionState(compressRow) !== "excluded");
-  contextMenuRuntime.show(x, y, buildCompressRowContextMenuItems({
+  showLoggedContextMenu("create.row", x, y, buildCompressRowContextMenuItems({
     translator: displayContext.translator,
     rowPath,
     folderPath,
@@ -3394,17 +3483,45 @@ function showCompressRowContextMenuForPath(
 }
 
 function showSourceContextMenu(sourcePath: string, x: number, y: number) {
-  contextMenuRuntime.show(x, y, buildSourceContextMenuItems({
+  showLoggedContextMenu("create.source", x, y, buildSourceContextMenuItems({
     translator: displayContext.translator,
     sourcePath,
   }));
 }
 
 function showAddSourcesMenuAt(x: number, y: number) {
-  contextMenuRuntime.show(x, y, buildAddSourcesContextMenuItems(displayContext.translator));
+  showLoggedContextMenu("create.empty", x, y, buildAddSourcesContextMenuItems(displayContext.translator));
 }
 
 function handleContextMenuAction(payload: ContextMenuActionPayload, extractPassword?: string) {
+  diagnostics.record({
+    scope: "contextMenu",
+    name: "actionDispatchStarted",
+    fields: {
+      menuId: contextMenuRuntime.getSnapshot().id,
+      action: payload.action,
+      currentWorkspace: currentWorkspaceMode(),
+    },
+  });
+  try {
+    dispatchContextMenuAction(payload, extractPassword);
+    diagnostics.record({
+      scope: "contextMenu",
+      name: "actionDispatchReturned",
+      fields: { menuId: contextMenuRuntime.getSnapshot().id, action: payload.action },
+    });
+  } catch (error) {
+    diagnostics.record({
+      level: "error",
+      scope: "contextMenu",
+      name: "actionDispatchFailed",
+      fields: { ...diagnosticErrorFields(error), action: payload.action },
+    });
+    throw error;
+  }
+}
+
+function dispatchContextMenuAction(payload: ContextMenuActionPayload, extractPassword?: string) {
   const action = payload.action;
   const folderPath = payload.folderPath;
   const columnId = payload.columnId;
@@ -3702,9 +3819,34 @@ async function copyAboutDiagnostics() {
     const snapshot = reactDialogSnapshot.kind === "about"
       ? reactDialogSnapshot
       : currentAboutDialogSnapshot();
-    await writeClipboardText(serializeAboutDiagnostics(snapshot));
+    let recentActivity = "Recent activity unavailable.";
+    try {
+      const logTail = await readDiagnosticLogTail();
+      if (logTail) {
+        const appEvents = formatDiagnosticLogTail(logTail.entries);
+        const finderEvents = formatFinderExtensionLog(logTail.finderExtensionEntries);
+        recentActivity = [
+          `Recent application events (${logTail.entries.length}):\n${appEvents || "No activity recorded."}`,
+          `Recent Finder extension events (${logTail.finderExtensionEntries.length}):\n${finderEvents || "No activity recorded."}`,
+        ].join("\n\n");
+      }
+    } catch (error) {
+      diagnostics.record({
+        level: "error",
+        scope: "diagnostics",
+        name: "logTailReadFailed",
+        fields: diagnosticErrorFields(error),
+      });
+    }
+    await writeClipboardText(`${serializeAboutDiagnostics(snapshot)}\n\n${recentActivity}`);
     setOperationalMessage("status.copied");
-  } catch {
+  } catch (error) {
+    diagnostics.record({
+      level: "error",
+      scope: "diagnostics",
+      name: "copyFailed",
+      fields: diagnosticErrorFields(error),
+    });
     setOperationalMessage("status.copyDiagnosticsFailed");
   }
 }

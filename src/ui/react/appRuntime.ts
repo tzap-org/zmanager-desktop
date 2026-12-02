@@ -418,7 +418,7 @@ export type ZManagerAccountIntent =
 
 export type ZManagerContextMenuIntent =
   | Readonly<{ type: "action"; payload: ZManagerContextMenuActionPayload; extractPassword?: string }>
-  | Readonly<{ type: "hide" }>;
+  | Readonly<{ type: "hide"; reason?: "outside" | "keyboard" | "popoverClosed" }>;
 
 export type ZManagerKeyboardIntent =
   Readonly<{ type: "escape" }> | Readonly<{ type: "focusSearch" }>;

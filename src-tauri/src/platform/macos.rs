@@ -390,7 +390,23 @@ impl MacOsPlatform {
             zmanager_macos_consume_shell_action_request(token.as_ptr(), token.len(), Some(icon_operation_callback), (&mut output as *mut Vec<u8>).cast())
         };
         if result != 0 {
-            return Err(format!("macOS shell-action request could not be consumed: {result}"));
+            let detail = serde_json::from_slice::<serde_json::Value>(&output).unwrap_or_else(|_| {
+                serde_json::json!({
+                    "errorName": "NativeHostError",
+                    "errorMessage": format!("native request consumer returned status {result}"),
+                })
+            });
+            if let Some(diagnostics) = NATIVE_DIAGNOSTICS.get() {
+                let mut fields = std::collections::BTreeMap::new();
+                for key in ["errorName", "errorMessage", "errorStack", "correlationId"] {
+                    if let Some(value) = detail.get(key).and_then(serde_json::Value::as_str) {
+                        fields.insert(key.to_string(), serde_json::Value::String(value.to_string()));
+                    }
+                }
+                fields.insert("nativeStatus".to_string(), serde_json::json!(result));
+                let _ = diagnostics.record_with_level("error", "shellActionIngress", "requestConsumeFailed", fields);
+            }
+            return Err(format!("macOS shell-action request could not be consumed: status={result}"));
         }
         Ok(output)
     }
@@ -539,6 +555,38 @@ fn current_user_home_directory() -> Option<PathBuf> {
     let directory = unsafe { std::ffi::CStr::from_ptr((*password).pw_dir) };
     let path = directory.to_str().ok()?;
     (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
+pub(super) fn recent_finder_extension_log_lines(limit: usize) -> Vec<String> {
+    let Some(home) = current_user_home_directory() else {
+        return Vec::new();
+    };
+    let containers = home.join("Library").join("Group Containers");
+    let mut candidates = std::fs::read_dir(containers)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".org.tzap-org.zmanager") || entry.file_name() == "group.org.tzap-org.zmanager")
+        .map(|entry| entry.path())
+        .filter(|directory| directory.join("zmanager-extension.log").is_file() || directory.join("zmanager-extension.previous.log").is_file())
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|directory| {
+        ["zmanager-extension.log", "zmanager-extension.previous.log"]
+            .into_iter()
+            .filter_map(|name| std::fs::metadata(directory.join(name)).and_then(|metadata| metadata.modified()).ok())
+            .max()
+    });
+    let Some(directory) = candidates.pop() else {
+        return Vec::new();
+    };
+    let contents = ["zmanager-extension.previous.log", "zmanager-extension.log"]
+        .into_iter()
+        .filter_map(|name| std::fs::read_to_string(directory.join(name)).ok())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let home = home.to_string_lossy();
+    contents.lines().rev().take(limit.clamp(1, 300)).map(|line| line.replace(home.as_ref(), "<home>")).collect::<Vec<_>>().into_iter().rev().collect()
 }
 
 /// Durable evidence that the Finder extension delivered a validated action.
@@ -695,7 +743,8 @@ fn record_shell_action_stage_with_disposition(
     if let Some(disposition) = window_disposition {
         fields.insert("windowDisposition".to_string(), serde_json::Value::String(disposition.to_string()));
     }
-    let _ = diagnostics.record("shellActionIngress", name, fields);
+    let level = if name.ends_with("Failed") || name.ends_with("Rejected") || error_code.is_some() { "error" } else { "info" };
+    let _ = diagnostics.record_with_level(level, "shellActionIngress", name, fields);
 }
 
 fn record_native_drag_stage(name: &str, fields: impl IntoIterator<Item = (&'static str, serde_json::Value)>) {

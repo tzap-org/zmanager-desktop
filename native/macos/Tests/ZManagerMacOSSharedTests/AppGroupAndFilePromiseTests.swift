@@ -15,6 +15,13 @@ import Testing
     #expect(throws: (any Error).self) { try inbox.consumeFromHost(token: token) }
 }
 
+@Test func appGroupRequestCorrelationIDIsStableAndDoesNotExposeTheToken() {
+    let token = "abcdefghijklmnopqrstuv"
+    let correlationID = AppGroupRequestInbox.correlationID(for: token)
+    #expect(correlationID == "37bb4e18bcdafaba")
+    #expect(correlationID != token)
+}
+
 @Test func appGroupRequestRejectsInvalidAndOversizedInput() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "zmanager-app-group-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
@@ -53,7 +60,7 @@ import Testing
     try Data("outside".utf8).write(to: outside)
     let symlink = root.appending(path: "\(symlinkToken).json")
     try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: outside)
-    #expect(throws: AppGroupRequestInboxError.invalidFile) {
+    #expect(throws: AppGroupRequestInboxError.invalidFile("notRegularFile fileType=40960")) {
         try inbox.consumeFromHost(token: symlinkToken, now: now)
     }
     #expect(!FileManager.default.fileExists(atPath: symlink.path))

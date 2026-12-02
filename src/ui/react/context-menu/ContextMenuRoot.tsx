@@ -33,7 +33,7 @@ export function ContextMenuRoot() {
     <Popover
       open={menu.visible}
       onOpenChange={(open) => {
-        if (!open) actions.handleContextMenuIntent({ type: "hide" });
+        if (!open) actions.handleContextMenuIntent({ type: "hide", reason: "popoverClosed" });
       }}
     >
       <PopoverAnchor virtualRef={virtualAnchorRef} />
@@ -62,13 +62,13 @@ export function ContextMenuRoot() {
           returnFocusRef.current = null;
         }}
         onInteractOutside={() =>
-          actions.handleContextMenuIntent({ type: "hide" })
+          actions.handleContextMenuIntent({ type: "hide", reason: "outside" })
         }
         onKeyDown={(event) => {
           if (
             handleContextMenuKeyboard(event.currentTarget, event.nativeEvent)
           ) {
-            actions.handleContextMenuIntent({ type: "hide" });
+            actions.handleContextMenuIntent({ type: "hide", reason: "keyboard" });
           }
         }}
       >

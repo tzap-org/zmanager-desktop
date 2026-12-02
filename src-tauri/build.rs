@@ -22,6 +22,7 @@ fn main() {
         "validate_directory",
         "record_diagnostic_event",
         "diagnostic_log_info",
+        "diagnostic_log_tail",
         "quick_action_startup_state",
         "native_frontend_ready",
         "acknowledge_native_event",

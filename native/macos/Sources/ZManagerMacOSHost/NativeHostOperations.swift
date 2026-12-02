@@ -299,7 +299,7 @@ public func zmanagerMacOSConsumeShellActionRequest(
         if let error = error as? AppGroupRequestInboxError {
             switch error {
             case .invalidToken: reason = "invalidToken"
-            case .invalidFile: reason = "invalidFile"
+            case .invalidFile(let detail): reason = "invalidFile \(detail)"
             case .wrongOwner: reason = "wrongOwner"
             case .invalidPermissions: reason = "invalidPermissions"
             case .oversized: reason = "oversized"
@@ -311,7 +311,18 @@ public func zmanagerMacOSConsumeShellActionRequest(
             let nativeError = error as NSError
             reason = "nativeError domain=\(nativeError.domain) code=\(nativeError.code)"
         }
-        shellActionLogger.error("requestConsumeFailed reason=\(reason, privacy: .public)")
+        let correlationId = AppGroupRequestInbox.correlationID(for: token)
+        let stack = Thread.callStackSymbols.joined(separator: "\n")
+        shellActionLogger.error("requestConsumeFailed correlationId=\(correlationId, privacy: .public) reason=\(reason, privacy: .public) stack=\(stack, privacy: .public)")
+        let failureData = (try? JSONSerialization.data(withJSONObject: [
+            "errorName": String(describing: type(of: error)),
+            "errorMessage": reason,
+            "errorStack": stack,
+            "correlationId": correlationId,
+        ])) ?? Data("{}".utf8)
+        failureData.withUnsafeBytes { output in
+            callback(output.bindMemory(to: UInt8.self).baseAddress, output.count, context)
+        }
         return MacOSFFIErrorMapping.systemError
     }
 }

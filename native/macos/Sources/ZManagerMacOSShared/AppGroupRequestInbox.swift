@@ -4,7 +4,7 @@ import Security
 
 public enum AppGroupRequestInboxError: Error, Equatable {
     case invalidToken
-    case invalidFile
+    case invalidFile(String)
     case wrongOwner
     case invalidPermissions
     case oversized
@@ -41,6 +41,14 @@ public struct AppGroupRequestInbox: Sendable {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    public static func correlationID(for token: String) -> String {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in token.utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x100000001b3
+        }
+        return String(format: "%016llx", hash)
+    }
+
     public func writeFromExtension(data: Data, token: String) throws {
         try validate(token: token)
         guard data.count <= Self.maximumBytes else { throw AppGroupRequestInboxError.oversized }
@@ -71,10 +79,15 @@ public struct AppGroupRequestInbox: Sendable {
         let url = requestURL(token: token)
         defer { try? FileManager.default.removeItem(at: url) }
         var before = stat()
-        guard lstat(url.path, &before) == 0,
-              (before.st_mode & S_IFMT) == S_IFREG,
-              before.st_nlink == 1
-        else { throw AppGroupRequestInboxError.invalidFile }
+        guard lstat(url.path, &before) == 0 else {
+            throw AppGroupRequestInboxError.invalidFile("lstatFailed errno=\(errno)")
+        }
+        guard (before.st_mode & S_IFMT) == S_IFREG else {
+            throw AppGroupRequestInboxError.invalidFile("notRegularFile fileType=\(before.st_mode & S_IFMT)")
+        }
+        guard before.st_nlink == 1 else {
+            throw AppGroupRequestInboxError.invalidFile("unexpectedLinkCount count=\(before.st_nlink)")
+        }
         guard before.st_uid == geteuid() else { throw AppGroupRequestInboxError.wrongOwner }
         guard before.st_mode & 0o777 == 0o600 else {
             throw AppGroupRequestInboxError.invalidPermissions
@@ -89,7 +102,7 @@ public struct AppGroupRequestInbox: Sendable {
         }
 
         let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW)
-        guard descriptor >= 0 else { throw AppGroupRequestInboxError.invalidFile }
+        guard descriptor >= 0 else { throw AppGroupRequestInboxError.invalidFile("openFailed errno=\(errno)") }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         var after = stat()
         guard fstat(descriptor, &after) == 0,
@@ -98,7 +111,7 @@ public struct AppGroupRequestInbox: Sendable {
               after.st_uid == before.st_uid,
               after.st_mode == before.st_mode,
               after.st_size == before.st_size
-        else { throw AppGroupRequestInboxError.invalidFile }
+        else { throw AppGroupRequestInboxError.invalidFile("fileChangedDuringOpen fstatStatus=\(errno)") }
         let data = try handle.readToEnd() ?? Data()
         guard data.count <= Self.maximumBytes, data.count == Int(after.st_size) else {
             throw AppGroupRequestInboxError.oversized

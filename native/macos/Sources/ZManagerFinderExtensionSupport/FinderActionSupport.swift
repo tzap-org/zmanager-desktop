@@ -207,7 +207,8 @@ public struct FinderRequestTransport: Sendable {
         }
     }
 
-    public func send(action: ShellActionID, urls: [URL]) throws(FinderRequestTransportError) -> Void {
+    @discardableResult
+    public func send(action: ShellActionID, urls: [URL]) throws(FinderRequestTransportError) -> String {
         guard !urls.isEmpty, urls.count <= 1_024,
               urls.allSatisfy({ $0.isFileURL && !$0.path.isEmpty && $0.path.utf8.count <= 4_096 })
         else { throw .invalidSelection }
@@ -245,5 +246,6 @@ public struct FinderRequestTransport: Sendable {
             }
             throw .callbackOpenFailed
         }
+        return AppGroupRequestInbox.correlationID(for: token)
     }
 }

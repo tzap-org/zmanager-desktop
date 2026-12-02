@@ -83,6 +83,7 @@ export type QuickActionStartupStateDto = {
 export type DiagnosticEventRequest = {
   scope: string;
   name: string;
+  level?: "debug" | "info" | "warn" | "error";
   fields: Record<string, string | number | boolean | null>;
 };
 
@@ -91,6 +92,11 @@ export type DiagnosticLogInfoDto = {
   path: string | null;
   sessionId: string;
   location: string;
+};
+
+export type DiagnosticLogTailDto = {
+  entries: string[];
+  finderExtensionEntries: string[];
 };
 
 export type AccountCertificateDto = {

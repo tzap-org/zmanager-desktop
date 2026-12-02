@@ -25,6 +25,7 @@
     "allow-validate-directory",
     "allow-record-diagnostic-event",
     "allow-diagnostic-log-info",
+    "allow-diagnostic-log-tail",
     "allow-quick-action-startup-state",
     "allow-native-frontend-ready",
     "allow-acknowledge-native-event",

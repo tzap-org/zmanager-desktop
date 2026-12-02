@@ -28,6 +28,7 @@ import type {
   AcceptedJobOrigin,
   DiagnosticEventRequest,
   DiagnosticLogInfoDto,
+  DiagnosticLogTailDto,
   DismissJobRequest,
   HealthcheckResponse,
   HandoffCoordinatorLeaseRequest,
@@ -225,6 +226,10 @@ export async function recordDiagnosticEvent(request: DiagnosticEventRequest): Pr
 
 export async function fetchDiagnosticLogInfo(): Promise<DiagnosticLogInfoDto> {
   return invoke<DiagnosticLogInfoDto>("diagnostic_log_info");
+}
+
+export async function fetchDiagnosticLogTail(): Promise<DiagnosticLogTailDto> {
+  return invoke<DiagnosticLogTailDto>("diagnostic_log_tail");
 }
 
 export async function fetchQuickActionStartupState(): Promise<QuickActionStartupStateDto> {

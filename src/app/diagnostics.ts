@@ -3,6 +3,7 @@ export type DiagnosticFieldValue = string | number | boolean | null;
 export type DiagnosticEvent = Readonly<{
   scope: string;
   name: string;
+  level?: "debug" | "info" | "warn" | "error";
   fields?: Readonly<Record<string, DiagnosticFieldValue>>;
 }>;
 

@@ -367,6 +367,10 @@ const ALLOWED_BROAD_DOM_ACCESS_FILES: readonly Readonly<{
     file: "src/ui/react/dialogs/DialogRoot.tsx",
     reason: "React dialogs own escape-key and return-focus DOM interactions.",
   },
+  {
+    file: "src/desktop/diagnostics.ts",
+    reason: "The desktop diagnostics adapter observes global uncaught errors and unhandled rejections.",
+  },
 ];
 
 type AllowedImportException = Readonly<{

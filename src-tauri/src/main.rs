@@ -216,6 +216,7 @@ fn main() {
             commands::validate_directory,
             diagnostics::record_diagnostic_event,
             diagnostics::diagnostic_log_info,
+            diagnostics::diagnostic_log_tail,
             commands::quick_action_startup_state,
             commands::native_frontend_ready,
             commands::acknowledge_native_event,

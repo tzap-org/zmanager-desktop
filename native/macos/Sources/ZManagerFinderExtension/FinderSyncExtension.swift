@@ -52,7 +52,9 @@ public final class ZManagerFinderSync: FIFinderSync {
     }
 
     public override func menu(for menuKind: FIMenuKind) -> NSMenu? {
-        ExtensionLogger.shared.log("menu(for: \(menuKind.rawValue)) invoked")
+        ExtensionLogger.shared.record("menuEvaluationStarted", fields: [
+            "menuKind": menuKind == .contextualMenuForContainer ? "container" : "selection",
+        ])
         guard case .available = transportState else {
             record(stage: "menuUnavailable", action: nil, selectionCount: 0, errorCode: "appGroupUnavailable")
             return nil
@@ -87,7 +89,21 @@ public final class ZManagerFinderSync: FIFinderSync {
         let actions = FinderMenuBuilder.actions(for: items, context: context) {
             NSLocalizedString($0, tableName: "FinderActions", bundle: .main, comment: "")
         }
-        guard !actions.isEmpty else { return nil }
+        guard !actions.isEmpty else {
+            ExtensionLogger.shared.record("menuNotShown", fields: [
+                "menuKind": menuKind == .contextualMenuForContainer ? "container" : "selection",
+                "selectionCount": String(items.count),
+                "reason": "noMatchingActions",
+            ])
+            return nil
+        }
+        ExtensionLogger.shared.record("menuShown", fields: [
+            "menuKind": menuKind == .contextualMenuForContainer ? "container" : "selection",
+            "selectionCount": String(items.count),
+            "directoryCount": String(items.filter(\.isDirectory).count),
+            "actionIds": actions.map(\.id.rawValue).joined(separator: ","),
+            "actionLabels": actions.map(\.title).joined(separator: " | "),
+        ])
         let submenu = NSMenu(title: "ZManager")
         for action in actions {
             let item = NSMenuItem(title: action.title, action: #selector(runAction(_:)), keyEquivalent: "")
@@ -109,10 +125,19 @@ public final class ZManagerFinderSync: FIFinderSync {
         ExtensionLogger.shared.log("runAction invoked")
         let index = sender.tag
         guard index >= 0 && index < ShellActionPolicy.all.count else {
-            ExtensionLogger.shared.log("early return: invalid tag \(index)")
+            ExtensionLogger.shared.record("actionRejected", level: "error", fields: [
+                "reason": "invalidMenuTag",
+                "menuTag": String(index),
+                "errorStack": Thread.callStackSymbols.joined(separator: "\n"),
+            ])
             return
         }
         let action = ShellActionPolicy.all[index].id
+        ExtensionLogger.shared.record("itemSelected", fields: [
+            "action": action.rawValue,
+            "label": sender.title,
+            "selectionCount": String((sender.representedObject as? [String: [String]])?["paths"]?.count ?? 0),
+        ])
         
         let controller = FIFinderSyncController.default()
         var urls = controller.selectedItemURLs() ?? []
@@ -121,7 +146,11 @@ public final class ZManagerFinderSync: FIFinderSync {
         }
         
         guard !urls.isEmpty else {
-            ExtensionLogger.shared.log("early return: urls empty in runAction")
+            ExtensionLogger.shared.record("actionRejected", level: "error", fields: [
+                "action": action.rawValue,
+                "reason": "selectionUnavailable",
+                "errorStack": Thread.callStackSymbols.joined(separator: "\n"),
+            ])
             return
         }
         guard case let .available(transport) = transportState else {
@@ -135,18 +164,18 @@ public final class ZManagerFinderSync: FIFinderSync {
         }
         record(stage: "invoked", action: action.rawValue, selectionCount: urls.count)
         do {
-            try transport.send(action: action, urls: urls)
-            record(stage: "callbackOpened", action: action.rawValue, selectionCount: urls.count)
+            let correlationId = try transport.send(action: action, urls: urls)
+            record(stage: "callbackOpened", action: action.rawValue, selectionCount: urls.count, correlationId: correlationId)
         } catch {
             record(
                 stage: "deliveryFailed",
                 action: action.rawValue,
                 selectionCount: urls.count,
-                errorCode: error.code
+                errorCode: error.code,
+                errorName: String(describing: type(of: error)),
+                errorMessage: String(describing: error),
+                errorStack: Thread.callStackSymbols.joined(separator: "\n")
             )
-            if case .available(_) = transportState, let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ZManagerConstants.appGroupIdentifier) {
-                try? "\(error)\n".write(to: groupURL.appendingPathComponent("debug_zmanager.txt"), atomically: true, encoding: .utf8)
-            }
 
         }
     }
@@ -155,7 +184,11 @@ public final class ZManagerFinderSync: FIFinderSync {
         stage: String,
         action: String?,
         selectionCount: Int,
-        errorCode: String? = nil
+        correlationId: String? = nil,
+        errorCode: String? = nil,
+        errorName: String? = nil,
+        errorMessage: String? = nil,
+        errorStack: String? = nil
     ) {
         let msg: String
         if let errorCode {
@@ -170,5 +203,20 @@ public final class ZManagerFinderSync: FIFinderSync {
             )
         }
         ExtensionLogger.shared.log(msg)
+        var fields = [
+            "stage": stage,
+            "action": action ?? "none",
+            "selectionCount": String(selectionCount),
+            "errorCode": errorCode ?? "none",
+        ]
+        if let correlationId { fields["correlationId"] = correlationId }
+        if let errorName { fields["errorName"] = errorName }
+        if let errorMessage { fields["errorMessage"] = errorMessage }
+        if let errorStack { fields["errorStack"] = errorStack }
+        ExtensionLogger.shared.record(
+            "actionStage",
+            level: errorCode == nil ? "info" : "error",
+            fields: fields
+        )
     }
 }

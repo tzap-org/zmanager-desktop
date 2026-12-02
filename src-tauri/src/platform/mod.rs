@@ -48,6 +48,18 @@ use tauri::{Builder, Wry};
 use crate::dto::{SystemFileIconDto, SystemFileIconRequestEntry};
 use crate::native_launch_inbox::NativeLaunchInbox;
 
+pub(crate) fn recent_finder_extension_log_lines(limit: usize) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::recent_finder_extension_log_lines(limit)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = limit;
+        Vec::new()
+    }
+}
+
 pub(crate) fn destination_identity(path: &Path) -> String {
     let value = path.to_string_lossy().replace('\\', "/");
     #[cfg(target_os = "windows")]
