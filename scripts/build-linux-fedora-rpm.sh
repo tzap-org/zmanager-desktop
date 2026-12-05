@@ -381,13 +381,18 @@ else
 fi
 echo "Build: ${build_id}"
 
+product_version=$(node -p 'require("./package.json").version')
+rpm_metadata=$(node scripts/rpm-version.mjs "$product_version" "$build_number")
+rpm_version=$(node -e 'console.log(JSON.parse(process.argv[1]).version)' "$rpm_metadata")
+rpm_release=$(node -e 'console.log(JSON.parse(process.argv[1]).release)' "$rpm_metadata")
+
 # Use Vite's runner config loader for Fedora packaging so a root-owned
 # node_modules/.vite-temp cache from a previous sudo build does not break Tauri's
 # beforeBuildCommand.
-tauri_args=(build --bundles rpm --config '{"build":{"beforeBuildCommand":"npm run build -- --configLoader runner"}}')
+tauri_rpm_config=$(node -e 'console.log(JSON.stringify({version:process.argv[1],bundle:{linux:{rpm:{release:process.argv[2]}}},build:{beforeBuildCommand:"npm run build -- --configLoader runner"}}))' "$rpm_version" "$rpm_release")
+tauri_args=(build --bundles rpm --config "$tauri_rpm_config")
 npm run tauri -- "${tauri_args[@]}" "${tauri_profile_args[@]}"
 
-product_version=$(node -p 'require("./package.json").version')
 dnf_stage_dir="${ZMANAGER_RPM_STAGE_DIR:-/tmp/zmanager-desktop-rpm}"
 rm -rf "$dnf_stage_dir"
 install -d -m 0755 "$dnf_stage_dir"
@@ -396,11 +401,13 @@ rpm_count=0
 staged_artifacts=()
 while IFS= read -r artifact; do
   pkg_ver=""
+  pkg_release=""
   if command -v rpm >/dev/null 2>&1; then
-    pkg_ver=$(rpm -qp --queryformat '%{VERSION}' "$artifact" 2>/dev/null || true)
+    pkg_metadata=$(rpm -qp --queryformat '%{VERSION}\t%{RELEASE}' "$artifact" 2>/dev/null || true)
+    IFS=$'\t' read -r pkg_ver pkg_release <<< "$pkg_metadata"
   fi
-  if [[ -n "$pkg_ver" && "$pkg_ver" != "$product_version" ]]; then
-    echo "Warning: skipping artifact $artifact with mismatched package version '$pkg_ver' (expected '$product_version')." >&2
+  if [[ -n "$pkg_ver" && ( "$pkg_ver" != "$rpm_version" || "$pkg_release" != "$rpm_release" ) ]]; then
+    echo "Warning: skipping artifact $artifact with mismatched RPM metadata '$pkg_ver-$pkg_release' (expected '$rpm_version-$rpm_release')." >&2
     continue
   fi
 

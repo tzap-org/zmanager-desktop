@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "New SemVer release version (for example 1.1.2)"
+        description: "New SemVer product version (for example 1.2.12 or 1.2.12-dev)"
         required: true
         type: string
 
 permissions:
   contents: write
+  actions: write
 
 env:
   ZMANAGER_BUILD_MODE: snapshot
@@ -42,17 +43,29 @@ jobs:
         run: bash scripts/prepare-sibling-inputs.sh --mode snapshot --lockfile "$ZMANAGER_BUILD_INPUTS_LOCK"
 
       - name: Run version bump script
-        run: bash scripts/bump-version.sh "${{ inputs.version }}"
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: bash scripts/bump-version.sh "$REQUESTED_VERSION"
 
-      - name: Verify product and frontend
-        run: npm run build
+      - name: Verify version metadata and frontend
+        run: |
+          node --test scripts/rpm-version.test.mjs
+          node scripts/check-product-version-consistency.mjs
+          npm run build
 
       - name: Commit and push version bump
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version="${{ inputs.version }}"
-          version="${version#v}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          version=$(node -p 'require("./package.json").version')
+          git config user.name "Frank Zhu"
+          git config user.email "frankmanzhu@hotmail.com"
           git add .
           git commit -m "chore: bump version to v${version}"
-          git push
+          git fetch origin main
+          if git log origin/main..HEAD --format='%an <%ae> | %cn <%ce>%n%B' | grep -iE 'claude|anthropic|noreply@anthropic|co-authored-by|claude-session'; then
+            echo "Refusing to push a commit with a disallowed author or trailer." >&2
+            exit 1
+          fi
+          git push origin HEAD:main
+          gh workflow run package.yml --ref main

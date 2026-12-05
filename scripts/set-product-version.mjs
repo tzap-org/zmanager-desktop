@@ -64,6 +64,13 @@ const updatedFinderInfo = finderInfo.replace(
 );
 writeFileSync(finderInfoPath, updatedFinderInfo);
 
+const metainfoPath = resolve(root, "packaging/linux/org.tzap-org.zmanager.desktop.metainfo.xml");
+const metainfo = readFileSync(metainfoPath, "utf8");
+const metainfoReleasePattern = /(<release\s+version=")[^"]+("\s+date=")/;
+if (!metainfoReleasePattern.test(metainfo)) throw new Error("AppStream release version is missing");
+const updatedMetainfo = metainfo.replace(metainfoReleasePattern, `$1${version}$2`);
+writeFileSync(metainfoPath, updatedMetainfo);
+
 const generated = spawnSync(process.execPath, ["scripts/generate-native-contracts.mjs"], {
   cwd: root,
   stdio: "inherit",
