@@ -76,22 +76,22 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.checkout_ref }}
-      - name: Read pinned ZManager release commit
-        id: zmanager-pin
-        run: |
-          sha="$(awk '$1 == "zmanager" { print $4 }' release-build-inputs.lock)"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
           repository: tzap-org/zmanager
-          ref: ${{ steps.zmanager-pin.outputs.sha }}
+          ref: main
           path: .audit/core
-      - name: Prepare released sibling inputs
+      - name: Resolve and prepare the development sibling snapshot
         shell: bash
         run: |
           cd .audit/core
           ZMANAGER_SIBLING_PARENT_DIR="$GITHUB_WORKSPACE/.audit" \
-            bash scripts/prepare-sibling-inputs.sh --mode release
+            bash scripts/prepare-sibling-inputs.sh \
+              --lockfile release-build-inputs.lock \
+              --resolve-ci ../ci-sibling-inputs.lock
+          ZMANAGER_SIBLING_PARENT_DIR="$GITHUB_WORKSPACE/.audit" \
+            bash scripts/prepare-sibling-inputs.sh --mode snapshot \
+              --lockfile ../ci-sibling-inputs.lock
       - name: Verify shared package versions
         run: node scripts/check-shared-dependency-locks.mjs .audit/core/Cargo.lock src-tauri/Cargo.lock
       - run: rustup toolchain install stable --profile minimal

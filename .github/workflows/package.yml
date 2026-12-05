@@ -34,8 +34,8 @@ jobs:
           node-version-file: .node-version
       - name: Test sibling snapshot preparation
         run: node --test scripts/prepare-sibling-inputs.integration.test.mjs
-      - name: Freeze committed release inputs
-        run: mkdir -p target && cp release-build-inputs.lock target/ci-sibling-inputs.lock
+      - name: Resolve configured sibling branch heads
+        run: bash scripts/prepare-sibling-inputs.sh --lockfile release-build-inputs.lock --resolve-ci target/ci-sibling-inputs.lock
       - uses: actions/upload-artifact@v6
         with:
           name: ci-sibling-inputs

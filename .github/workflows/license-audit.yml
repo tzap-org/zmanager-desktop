@@ -35,8 +35,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Freeze committed release inputs
-        run: mkdir -p .build-inputs && cp release-build-inputs.lock .build-inputs/ci-sibling-inputs.lock
+      - name: Resolve sibling branch snapshot
+        run: bash scripts/prepare-sibling-inputs.sh --lockfile release-build-inputs.lock --resolve-ci .build-inputs/ci-sibling-inputs.lock
 
       - name: Prepare frozen sibling inputs
         run: bash scripts/prepare-sibling-inputs.sh --mode snapshot --lockfile "$ZMANAGER_BUILD_INPUTS_LOCK"

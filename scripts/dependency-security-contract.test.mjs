@@ -19,9 +19,10 @@ test("security workflow blocks all npm advisories and audits every desktop Rust 
   }
   assert.match(workflow, /cargo audit --deny yanked --file/);
   assert.match(workflow, /repository: tzap-org\/zmanager/);
-  assert.match(workflow, /Read pinned ZManager release commit[\s\S]*?awk .*zmanager.*release-build-inputs\.lock/);
-  assert.match(workflow, /ref: \$\{\{ steps\.zmanager-pin\.outputs\.sha \}\}[\s\S]*?path: \.audit\/core/);
-  assert.match(workflow, /--mode release/);
+  assert.match(workflow, /ref: main[\s\S]*?path: \.audit\/core/);
+  assert.match(workflow, /--resolve-ci \.\.\/ci-sibling-inputs\.lock/);
+  assert.match(workflow, /--mode snapshot[\s\S]*?--lockfile \.\.\/ci-sibling-inputs\.lock/);
+  assert.ok(workflow.includes("--lockfile release-build-inputs.lock"));
   assert.ok(workflow.includes("prepare-sibling-inputs.sh"));
   assert.ok(workflow.includes("cargo update --package tzap-core"));
   assert.ok(workflow.includes("cargo update --package crypto-bigint"));
@@ -31,15 +32,6 @@ test("security workflow blocks all npm advisories and audits every desktop Rust 
   assert.doesNotMatch(workflow, /continue-on-error|--ignore|\|\| true/);
   assert.doesNotMatch(workflow, /--ignore|audit-level=(?:moderate|high|critical)/);
   assert.doesNotMatch(workflow, /docs\/|ensure-sibling-repos|secrets\./);
-});
-
-test("package and license CI freeze the committed release sibling pins", () => {
-  for (const path of [".github/workflows/package.yml", ".github/workflows/license-audit.yml"]) {
-    const workflow = read(path);
-    assert.match(workflow, /cp release-build-inputs\.lock .*ci-sibling-inputs\.lock/);
-    assert.match(workflow, /--mode snapshot[\s\S]*?\$ZMANAGER_BUILD_INPUTS_LOCK/);
-    assert.doesNotMatch(workflow, /--resolve-ci/);
-  }
 });
 
 test("forensic patches have immutable checkout pins and bootstrap on both platforms", () => {
