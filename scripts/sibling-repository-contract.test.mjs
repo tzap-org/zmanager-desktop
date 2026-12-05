@@ -32,7 +32,7 @@ test("release lock covers every path-based sibling dependency", () => {
   assert.match(manifest, /tzap-core = \{ path = "\.\.\/\.\.\/tzap\/crates\/tzap-core" \}/);
 });
 
-test("local and CI sibling resolution preserve local heads and freeze one CI snapshot", () => {
+test("local sibling resolution preserves local heads and CI freezes the committed release pins", () => {
   const resolver = read("scripts/prepare-sibling-inputs.sh");
   assert.match(resolver, /mode="\$\{ZMANAGER_BUILD_MODE:-local\}"/);
   assert.match(resolver, /--resolve-ci/);
@@ -42,6 +42,7 @@ test("local and CI sibling resolution preserve local heads and freeze one CI sna
   const workflow = read(".github/workflows/package.yml");
   assert.match(workflow, /resolve-sibling-inputs/);
   assert.match(workflow, /actions\/download-artifact@v7/);
+  assert.match(workflow, /cp release-build-inputs\.lock target\/ci-sibling-inputs\.lock/);
   assert.match(workflow, /--mode snapshot/);
   assert.equal(
     [...workflow.matchAll(/name: Prepare frozen sibling snapshot\s+shell: bash\s+run: bash scripts\/prepare-sibling-inputs\.sh --mode snapshot/g)].length,
