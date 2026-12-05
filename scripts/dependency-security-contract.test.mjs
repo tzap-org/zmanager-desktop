@@ -121,15 +121,15 @@ test("the product lockfile resolves GLib 0.18 to the patched local source", () =
   assert.doesNotMatch(glib[0], /source =|checksum =/);
 });
 
-test("the product lockfile uses the reviewed codec sources and excludes yanked crypto-bigint", () => {
+test("the development lockfile uses the reviewed codec sources and excludes yanked crypto-bigint", () => {
   const packages = read("src-tauri/Cargo.lock").split("[[package]]");
   const packageEntries = (name) => packages.filter((entry) => new RegExp(`^\\s*name = "${name}"$`, "m").test(entry));
   const versions = (name) => packageEntries(name).map((entry) => entry.match(/^version = "([^"]+)"/m)?.[1]);
 
   assert.deepEqual(versions("backhand"), ["0.25.5"]);
-  assert.deepEqual(versions("tzap-core"), ["0.3.2"]);
-  assert.deepEqual(versions("tzap-plugin-keywrap"), ["0.3.2"]);
-  assert.deepEqual(versions("tzap-plugin-signing"), ["0.3.2"]);
+  assert.deepEqual(versions("tzap-core"), ["0.3.3-dev"]);
+  assert.deepEqual(versions("tzap-plugin-keywrap"), ["0.3.3-dev"]);
+  assert.deepEqual(versions("tzap-plugin-signing"), ["0.3.3-dev"]);
   assert.deepEqual(versions("openssl"), ["0.10.82"]);
   assert.deepEqual(versions("openssl-sys"), ["0.9.118"]);
   assert.doesNotMatch(packageEntries("tzap-core")[0], /source =|checksum =/,
