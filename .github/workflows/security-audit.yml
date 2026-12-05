@@ -14,6 +14,11 @@ on:
         description: Desktop commit to audit
         type: string
         required: false
+      release_mode:
+        description: Audit the committed release sibling pins
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -76,12 +81,26 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.checkout_ref }}
+      - name: Read pinned ZManager release commit
+        id: zmanager-pin
+        if: inputs.release_mode
+        run: |
+          sha="$(awk '$1 == "zmanager" { print $4 }' release-build-inputs.lock)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
           repository: tzap-org/zmanager
-          ref: main
+          ref: ${{ inputs.release_mode && steps.zmanager-pin.outputs.sha || 'main' }}
           path: .audit/core
+      - name: Prepare released sibling inputs
+        if: inputs.release_mode
+        shell: bash
+        run: |
+          cd .audit/core
+          ZMANAGER_SIBLING_PARENT_DIR="$GITHUB_WORKSPACE/.audit" \
+            bash scripts/prepare-sibling-inputs.sh --mode release
       - name: Resolve and prepare the development sibling snapshot
+        if: ${{ !inputs.release_mode }}
         shell: bash
         run: |
           cd .audit/core
@@ -93,6 +112,7 @@ jobs:
             bash scripts/prepare-sibling-inputs.sh --mode snapshot \
               --lockfile ../ci-sibling-inputs.lock
       - name: Verify shared package versions
+        if: inputs.release_mode
         run: node scripts/check-shared-dependency-locks.mjs .audit/core/Cargo.lock src-tauri/Cargo.lock
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable install cargo-audit --locked --version 0.22.2

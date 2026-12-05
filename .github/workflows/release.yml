@@ -49,6 +49,7 @@ jobs:
     uses: ./.github/workflows/security-audit.yml
     with:
       checkout_ref: ${{ needs.resolve-revision.outputs.sha }}
+      release_mode: true
 
   package-macos:
     needs: [resolve-revision, security]

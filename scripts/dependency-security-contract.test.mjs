@@ -19,7 +19,8 @@ test("security workflow blocks all npm advisories and audits every desktop Rust 
   }
   assert.match(workflow, /cargo audit --deny yanked --file/);
   assert.match(workflow, /repository: tzap-org\/zmanager/);
-  assert.match(workflow, /ref: main[\s\S]*?path: \.audit\/core/);
+  assert.match(workflow, /release_mode:[\s\S]*?type: boolean[\s\S]*?default: false/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.release_mode && steps\.zmanager-pin\.outputs\.sha \|\| 'main' \}\}[\s\S]*?path: \.audit\/core/);
   assert.match(workflow, /--resolve-ci \.\.\/ci-sibling-inputs\.lock/);
   assert.match(workflow, /--mode snapshot[\s\S]*?--lockfile \.\.\/ci-sibling-inputs\.lock/);
   assert.ok(workflow.includes("--lockfile release-build-inputs.lock"));
@@ -29,6 +30,7 @@ test("security workflow blocks all npm advisories and audits every desktop Rust 
   assert.ok(workflow.includes("cargo update --package url"));
   assert.ok(workflow.includes("cargo update --package pin-project-lite"));
   assert.ok(workflow.includes("cargo audit --deny yanked --file Cargo.lock"));
+  assert.match(read(".github/workflows/release.yml"), /uses: \.\/\.github\/workflows\/security-audit\.yml[\s\S]*?release_mode: true/);
   assert.doesNotMatch(workflow, /continue-on-error|--ignore|\|\| true/);
   assert.doesNotMatch(workflow, /--ignore|audit-level=(?:moderate|high|critical)/);
   assert.doesNotMatch(workflow, /docs\/|ensure-sibling-repos|secrets\./);
