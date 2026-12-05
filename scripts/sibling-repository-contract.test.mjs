@@ -79,6 +79,9 @@ test("release gate checks refreshed clean repositories and release workflows use
   const rpmJob = workflow.split("  package-rpm:\n")[1].split("\n  notarization-test-inputs:")[0];
   assert.match(rpmJob, /HOME: \/root/);
   assert.match(rpmJob, /GIT_DISCOVERY_ACROSS_FILESYSTEM: "1"/);
+  assert.match(rpmJob, /Restore Git metadata in Fedora container/);
+  assert.match(rpmJob, /git fetch --depth=1 origin "refs\/tags\/\$\{RELEASE_TAG\}:refs\/tags\/\$\{RELEASE_TAG\}"/);
+  assert.match(rpmJob, /test "\$\(git rev-parse HEAD\)" = "\$RELEASE_SHA"/);
   assert.match(read("scripts/ensure-sibling-repos.sh"), /scripts\/release-gate\.sh" verify-build/);
   assert.doesNotMatch(workflow, /ZMANAGER_(?:TZAP|ZMANAGER)_REF/);
 });

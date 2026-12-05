@@ -479,6 +479,22 @@ jobs:
         run: |
           echo "ZMANAGER_RELEASE_BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
 
+      # The Fedora container image has no Git, so actions/checkout downloads an
+      # archive without .git metadata. The release gate needs the tagged commit
+      # and clean-tree checks; restore the tag after installing Git.
+      - name: Restore Git metadata in Fedora container
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_SHA: ${{ needs.resolve-revision.outputs.sha }}
+        run: |
+          dnf install -y git
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          git checkout --quiet --detach "refs/tags/${RELEASE_TAG}"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+
       - name: Build RPM package
         shell: bash
         env:
