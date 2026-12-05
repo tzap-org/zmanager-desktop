@@ -4,7 +4,12 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 real_git="$(command -v git)"
+real_node="$(command -v node)"
 product_version=$(node -p 'require("./package.json").version')
+build_revision="1"
+rpm_metadata=$(node scripts/rpm-version.mjs "$product_version" "$build_revision")
+rpm_version=$(node -e 'console.log(JSON.parse(process.argv[1]).version)' "$rpm_metadata")
+rpm_release=$(node -e 'console.log(JSON.parse(process.argv[1]).release)' "$rpm_metadata")
 
 test_root="$(mktemp -d)"
 created_node_modules=0
@@ -65,8 +70,14 @@ write_stub node <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${1:-}" == "-p" || "${1:-}" == "-e" ]]; then
+  if [[ "${1:-}" == "-e" ]]; then
+    exec "${REAL_NODE:?}" "$@"
+  fi
   echo "${ZMANAGER_TEST_PRODUCT_VERSION:?}"
   exit 0
+fi
+if [[ "${1:-}" == "scripts/rpm-version.mjs" ]]; then
+  exec "${REAL_NODE:?}" "$@"
 fi
 echo "v24.0.0"
 EOF
@@ -84,6 +95,7 @@ if [[ "$*" == "run tauri -- build --bundles deb"* ]]; then
   printf 'stale deb\n' >src-tauri/target/release/bundle/deb/ZManager_0.0.1_amd64.deb
 fi
 if [[ "$*" == *"run tauri -- build --bundles rpm"* ]]; then
+  printf 'rpm tauri args: %s\n' "$*" >>"${ZMANAGER_PACKAGING_TEST_LOG:?}"
   mkdir -p "${CARGO_TARGET_DIR:?}/release/bundle/rpm"
   printf 'test rpm\n' >"$CARGO_TARGET_DIR/release/bundle/rpm/ZManager_test_x86_64.rpm"
 fi
@@ -173,6 +185,7 @@ EOF
 
 PATH="$bin_dir:$PATH" \
 REAL_GIT="$real_git" \
+REAL_NODE="$real_node" \
 HOME="$test_root/home" \
 ZMANAGER_PACKAGING_TEST_LOG="$log_file" \
 ZMANAGER_TEST_PRODUCT_VERSION="$product_version" \
@@ -238,7 +251,7 @@ write_stub rpm <<'EOF'
 set -euo pipefail
 printf 'rpm %s\n' "$*" >>"${ZMANAGER_PACKAGING_TEST_LOG:?}"
 if [[ "${1:-}" == "-qp" ]]; then
-    echo "${ZMANAGER_TEST_PRODUCT_VERSION:?}"
+  printf '%s\t%s\n' "${ZMANAGER_TEST_RPM_VERSION:?}" "${ZMANAGER_TEST_RPM_RELEASE:?}"
   exit 0
 fi
 if [[ "${1:-}" == "-q" ]]; then
@@ -256,10 +269,13 @@ EOF
 fedora_target_dir="$test_root/fedora-target"
 PATH="$bin_dir:$PATH" \
 REAL_GIT="$real_git" \
+REAL_NODE="$real_node" \
 HOME="$test_root/home" \
 CARGO_TARGET_DIR="$fedora_target_dir" \
 ZMANAGER_PACKAGING_TEST_LOG="$log_file" \
 ZMANAGER_TEST_PRODUCT_VERSION="$product_version" \
+ZMANAGER_TEST_RPM_VERSION="$rpm_version" \
+ZMANAGER_TEST_RPM_RELEASE="$rpm_release" \
 ZMANAGER_TEST_OPENSSL_DIR="$openssl_dir" \
   bash scripts/build-linux-fedora-rpm.sh --install-deps --skip-tests --no-install
 
@@ -296,14 +312,26 @@ if [[ ! -f /tmp/zmanager-desktop-rpm/ZManager_test_x86_64.rpm ]]; then
   exit 1
 fi
 
+if ! grep -Fq "$rpm_version" "$log_file" || ! grep -Fq "$rpm_release" "$log_file"; then
+  echo "Expected the Fedora build to pass Fedora-compatible Version/Release metadata to Tauri." >&2
+  cat "$log_file" >&2
+  exit 1
+fi
+
 : >"$log_file"
 
 write_stub node <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ "${1:-}" == "-p" || "${1:-}" == "-e" ]]; then
+  if [[ "${1:-}" == "-e" ]]; then
+    exec "${REAL_NODE:?}" "$@"
+  fi
   echo "${ZMANAGER_TEST_PRODUCT_VERSION:?}"
   exit 0
+fi
+if [[ "${1:-}" == "scripts/rpm-version.mjs" ]]; then
+  exec "${REAL_NODE:?}" "$@"
 fi
 # Simulate node version before upgrade, then return v24 after upgrade
 if [[ -f "${ZMANAGER_TEST_NODE_UPGRADED:-}" ]]; then
@@ -327,10 +355,13 @@ EOF
 node_upgrade_marker="$test_root/node-upgraded"
 PATH="$bin_dir:$PATH" \
 REAL_GIT="$real_git" \
+REAL_NODE="$real_node" \
 HOME="$test_root/home" \
 CARGO_TARGET_DIR="$fedora_target_dir" \
 ZMANAGER_PACKAGING_TEST_LOG="$log_file" \
 ZMANAGER_TEST_PRODUCT_VERSION="$product_version" \
+ZMANAGER_TEST_RPM_VERSION="$rpm_version" \
+ZMANAGER_TEST_RPM_RELEASE="$rpm_release" \
 ZMANAGER_TEST_OPENSSL_DIR="$openssl_dir" \
 ZMANAGER_TEST_NODE_UPGRADED="$node_upgrade_marker" \
   bash scripts/build-linux-fedora-rpm.sh --install-deps --skip-tests --no-install
