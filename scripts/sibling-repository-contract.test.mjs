@@ -76,6 +76,9 @@ test("release gate checks refreshed clean repositories and release workflows use
   assert.match(gate, /root_dirty=/);
   const workflow = read(".github/workflows/release.yml");
   assert.match(workflow, /scripts\/ensure-sibling-repos\.sh --mode release/);
+  const rpmJob = workflow.split("  package-rpm:\n")[1].split("\n  notarization-test-inputs:")[0];
+  assert.match(rpmJob, /HOME: \/root/);
+  assert.match(rpmJob, /GIT_DISCOVERY_ACROSS_FILESYSTEM: "1"/);
   assert.match(read("scripts/ensure-sibling-repos.sh"), /scripts\/release-gate\.sh" verify-build/);
   assert.doesNotMatch(workflow, /ZMANAGER_(?:TZAP|ZMANAGER)_REF/);
 });

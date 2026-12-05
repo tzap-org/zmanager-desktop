@@ -482,6 +482,8 @@ jobs:
       - name: Build RPM package
         shell: bash
         env:
+          HOME: /root
+          GIT_DISCOVERY_ACROSS_FILESYSTEM: "1"
           ZMANAGER_BUILD_NUMBER: ${{ env.ZMANAGER_RELEASE_BUILD_NUMBER }}
           ZMANAGER_TZAP_BUILD_ENV: prod
           CARGO_TARGET_DIR: /tmp/zmbuild-${{ matrix.profile }}
