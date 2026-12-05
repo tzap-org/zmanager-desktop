@@ -80,6 +80,103 @@ describe("disposable task view", () => {
     expect(html).not.toContain("Archive Options");
   });
 
+  it("shows truthful file and byte counters during TZAP source collection", () => {
+    const initial = createDisposableTask({
+      jobId: "preparing-job",
+      kind: "tzapCreate",
+      status: "running",
+      createdAt: "2026-07-11T00:00:00Z",
+    });
+    const state = {
+      ...initial,
+      phase: "running" as const,
+      job: {
+        ...initial.job,
+        progressFacts: {
+          ...initial.job.progressFacts,
+          totalBytes: 900,
+          totalEntries: 3,
+          preparationEntriesProcessed: 2,
+          preparationEntriesTotal: 3,
+          preparationBytesCatalogued: 600,
+          preparationBytesTotal: 900,
+          activityStage: "sourceCollection",
+        },
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(DisposableTaskView, {
+        state,
+        nowMs: Date.parse("2026-07-11T00:00:01Z"),
+        onCancel() {},
+        onClose() {},
+        onContinueInBackground() {},
+        onKeepOpen() {},
+        onMinimize() {},
+        onPause() {},
+        onRetry() {},
+        onResume() {},
+        onRunOutputAction() {},
+      }),
+    );
+
+    expect(html).toContain('aria-label="Source preparation progress"');
+    expect(html).toContain("Entries prepared");
+    expect(html).toContain("2 / 3");
+    expect(html).toContain("Input catalogued");
+    expect(html).toContain("600 B / 900 B");
+  });
+
+  it("shows phase bytes and prepared entries while a TZAP payload phase is active", () => {
+    const initial = createDisposableTask({
+      jobId: "planning-job",
+      kind: "tzapCreate",
+      status: "running",
+      createdAt: "2026-07-11T00:00:00Z",
+    });
+    const state = {
+      ...initial,
+      phase: "running" as const,
+      job: {
+        ...initial.job,
+        progressFacts: {
+          ...initial.job.progressFacts,
+          totalBytes: 900,
+          totalEntries: 3,
+          phaseProcessedBytes: 360,
+          phaseTotalBytes: 900,
+          activePhase: "planningPayload" as const,
+          preparationEntriesProcessed: 3,
+          preparationEntriesTotal: 3,
+          preparationBytesCatalogued: 900,
+          preparationBytesTotal: 900,
+        },
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(DisposableTaskView, {
+        state,
+        nowMs: Date.parse("2026-07-11T00:00:01Z"),
+        onCancel() {},
+        onClose() {},
+        onContinueInBackground() {},
+        onKeepOpen() {},
+        onMinimize() {},
+        onPause() {},
+        onRetry() {},
+        onResume() {},
+        onRunOutputAction() {},
+      }),
+    );
+
+    expect(html).toContain('aria-label="Planning archive… progress"');
+    expect(html).toContain("Entries prepared");
+    expect(html).toContain("3 / 3");
+    expect(html).toContain("Phase bytes");
+    expect(html).toContain("360 B / 900 B");
+    expect(html).not.toContain("0 B</dd>");
+  });
+
   it("keeps long current paths from widening the disposable task window", () => {
     const initial = createDisposableTask({
       jobId: "job-long-path",

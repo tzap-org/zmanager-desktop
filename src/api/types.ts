@@ -752,8 +752,13 @@ export type JobProgressFactsDto = {
   currentPath?: string | null;
   recentPaths: string[];
   activePhase?: JobPhase | null;
+  activityStage?: string | null;
   phaseProcessedBytes: number;
   phaseTotalBytes?: number | null;
+  preparationEntriesProcessed?: number;
+  preparationEntriesTotal?: number | null;
+  preparationBytesCatalogued?: number;
+  preparationBytesTotal?: number | null;
   warningCount: number;
   activeElapsedMillis: number;
   phaseElapsedMillis: number;
@@ -850,6 +855,7 @@ export type JobEventDto = {
     | "bytesProcessed"
     | "phaseStarted"
     | "phaseBytesProcessed"
+    | "activityStage"
     | "entryFinished"
     | "paused"
     | "resumed"

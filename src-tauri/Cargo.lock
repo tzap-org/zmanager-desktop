@@ -8763,6 +8763,7 @@ name = "zmanager-desktop"
 version = "1.2.9"
 dependencies = [
  "base64 0.23.1",
+ "dirs",
  "gdk",
  "gio",
  "glib 0.18.5",

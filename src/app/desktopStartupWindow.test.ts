@@ -57,7 +57,9 @@ describe("desktop startup window", () => {
   it("uses platform-profile window decorations without operating-system conditionals", () => {
     const mainRs = readWorkspaceFile("src-tauri", "src", "main.rs");
 
-    expect(mainRs).toContain("platform::configure_main_window(&window)?");
+    expect(mainRs).toContain("platform::configure_main_window(&window)");
+    expect(mainRs).toContain('"mainWindowConfigureFailed"');
+    expect(mainRs).toContain("return Err(error.into());");
     expect(mainRs).not.toContain("window.set_decorations(");
     expect(mainRs).not.toContain("#[cfg(target_os =");
   });

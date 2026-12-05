@@ -61,7 +61,7 @@ export function DisposableTaskView({
   surfaceError?: string;
 }>) {
   const progress = useMemo(
-    () => deriveRetainedJobProgress(state.job),
+    () => deriveRetainedJobProgress(state.job, nowMs),
     [nowMs, state.job],
   );
   const create = isCreateKind(state.job.kind);
@@ -90,6 +90,11 @@ export function DisposableTaskView({
   const hasPartialResult = terminalSummary?.partial === true || hasSkippedEntries;
   const showWarningSummary = state.phase === "partial"
     || (state.phase === "succeeded" && hasWarnings);
+  const showingPhaseByteProgress = progress.phase !== null
+    && progress.phaseTotalBytes !== null;
+  const showingPreparationProgress = progress.preparationEntriesTotal !== null
+    && !showingPhaseByteProgress
+    && (progress.activityStage !== null || progress.phase !== null);
 
   return (
     <main className="flex min-h-screen min-w-0 max-w-full h-screen max-h-screen flex-col overflow-hidden bg-slate-50 text-slate-950 dark:bg-slate-950 dark:text-slate-50">
@@ -154,6 +159,11 @@ export function DisposableTaskView({
               </Button>
             </div>
           ) : null}
+          {progress.activityStage ? (
+            <p className="mb-1 min-h-5 max-w-full truncate text-xs font-medium opacity-70">
+              {taskActivityStageLabel(progress.activityStage)}
+            </p>
+          ) : null}
           {progress.currentFile ? (
             <HelpTooltip content={progress.currentFile}>
               <p className="mb-3 min-h-5 max-w-full truncate text-sm font-medium">
@@ -167,22 +177,34 @@ export function DisposableTaskView({
           )}
           <progress
             className="h-2 w-full overflow-hidden rounded-full"
-            aria-label="Task progress"
-            value={progress.progressPercent ?? undefined}
+            aria-label={progress.activityProgressPercent !== null
+              ? "Source preparation progress"
+              : progress.phase !== null
+                ? `${taskPhaseLabel(progress.phase)} progress`
+                : "Task progress"}
+            value={progress.activityProgressPercent ?? progress.progressPercent ?? undefined}
             max="100"
           />
           <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
             <Metric
-              label="Files"
+              label={showingPreparationProgress || showingPhaseByteProgress ? "Entries prepared" : "Files"}
               value={
-                progress.totalFiles === null
-                  ? String(progress.processedFiles)
-                  : `${progress.processedFiles} / ${progress.totalFiles}`
+                showingPreparationProgress || showingPhaseByteProgress
+                  ? `${progress.preparationEntriesProcessed} / ${progress.preparationEntriesTotal ?? "?"}`
+                  : progress.totalFiles === null
+                    ? String(progress.processedFiles)
+                    : `${progress.processedFiles} / ${progress.totalFiles}`
               }
             />
             <Metric
-              label="Processed"
-              value={formatBytes(progress.processedBytes)}
+              label={showingPhaseByteProgress ? "Phase bytes" : showingPreparationProgress ? "Input catalogued" : "Processed"}
+              value={
+                showingPhaseByteProgress
+                  ? `${formatBytes(progress.phaseProcessedBytes)} / ${formatBytes(progress.phaseTotalBytes)}`
+                  : showingPreparationProgress
+                    ? `${formatBytes(progress.preparationBytesCatalogued)} / ${formatBytes(progress.preparationBytesTotal)}`
+                    : formatBytes(progress.processedBytes)
+              }
             />
             <Metric
               label="Remaining"
@@ -446,6 +468,23 @@ function taskPhaseLabel(
     case null:
     case undefined:
       return "";
+  }
+}
+
+function taskActivityStageLabel(stage: string): string {
+  switch (stage) {
+    case "sourceCollection": return "Collecting source files…";
+    case "keyMaterial": return "Preparing encryption…";
+    case "recipientRecords": return "Preparing recipients…";
+    case "archiveSinkInitialization": return "Opening archive output…";
+    case "entryProgressInitialization": return "Preparing file progress…";
+    case "tzapWriter":
+    case "writerStreamEntered":
+    case "writerIdentityPrepared":
+    case "writerOptionsValidated":
+      return "Preparing TZAP archive…";
+    default:
+      return `${stage.replace(/([a-z])([A-Z])/g, "$1 $2")}…`;
   }
 }
 

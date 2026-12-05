@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use openssl::asn1::Asn1Time;
 use openssl::hash::MessageDigest;
@@ -555,9 +555,16 @@ fn start_create_internal_with_resolver(
         let _destination_reservation = reservation;
         let worker_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if let Some(diagnostics) = diagnostics_for_worker_lifecycle.as_ref() {
-                let _ = diagnostics.record("create", "workerStarted", crate::diagnostics::fields([("jobId", serde_json::json!(job_id))]));
+                let _ = diagnostics.record(
+                    "create",
+                    "workerStarted",
+                    crate::diagnostics::fields([
+                        ("jobId", serde_json::json!(job_id)),
+                        ("workerThreadId", serde_json::json!(crate::diagnostics::current_thread_id())),
+                    ]),
+                );
             }
-            let mut sink = JobEventCollector::new(&registry_for_thread, job_id.clone());
+            let mut sink = JobEventCollector::new(&registry_for_thread, job_id.clone()).with_diagnostics(diagnostics_for_worker_lifecycle.clone());
             let mut resolved_tzap = match resolve_tzap() {
                 Ok(resolved) => resolved,
                 Err(error) => {
@@ -670,6 +677,41 @@ fn start_create_internal_with_resolver(
             if let Some(diagnostics) = diagnostics_for_worker_lifecycle.as_ref() {
                 let _ = diagnostics.record("create", "engineStarted", crate::diagnostics::fields([]));
             }
+            let progress_heartbeat = diagnostics_for_worker_lifecycle.as_ref().filter(|diagnostics| diagnostics.verbose_enabled()).map(|diagnostics| {
+                let diagnostics = diagnostics.clone();
+                let registry = registry_for_thread.clone();
+                let job_id = job_id.clone();
+                let worker_thread_id = crate::diagnostics::current_thread_id();
+                crate::diagnostics::DiagnosticHeartbeat::start(Duration::from_secs(5), move || {
+                    let Some(snapshot) = registry.current_job_snapshot(&job_id) else {
+                        return;
+                    };
+                    let progress = &snapshot.progress_facts;
+                    let mut fields = crate::diagnostics::fields([
+                        ("jobId", serde_json::json!(job_id)),
+                        ("workerThreadId", serde_json::json!(worker_thread_id)),
+                        ("heartbeatThreadId", serde_json::json!(crate::diagnostics::current_thread_id())),
+                        ("revision", serde_json::json!(snapshot.revision)),
+                        ("status", serde_json::json!(snapshot.status)),
+                        ("activePhase", serde_json::json!(progress.active_phase)),
+                        ("processedBytes", serde_json::json!(progress.processed_bytes)),
+                        ("totalBytes", serde_json::json!(progress.total_bytes)),
+                        ("phaseProcessedBytes", serde_json::json!(progress.phase_processed_bytes)),
+                        ("phaseTotalBytes", serde_json::json!(progress.phase_total_bytes)),
+                        ("processedEntries", serde_json::json!(progress.processed_entries)),
+                        ("totalEntries", serde_json::json!(progress.total_entries)),
+                        ("preparationBytesCatalogued", serde_json::json!(progress.preparation_bytes_catalogued)),
+                        ("preparationBytesTotal", serde_json::json!(progress.preparation_bytes_total)),
+                        ("preparationEntriesProcessed", serde_json::json!(progress.preparation_entries_processed)),
+                        ("preparationEntriesTotal", serde_json::json!(progress.preparation_entries_total)),
+                        ("activeElapsedMillis", serde_json::json!(progress.active_elapsed_millis)),
+                    ]);
+                    if let Some(entry) = progress.current_path.as_deref().and_then(safe_archive_entry_for_diagnostics) {
+                        fields.insert("currentEntry".to_owned(), serde_json::json!(entry));
+                    }
+                    let _ = diagnostics.record_verbose("create", "progressHeartbeat", fields);
+                })
+            });
             let result =
                 zmanager_core::jobs::run_engine_create_job_from_sources(&request_sources, &destination, &create_options, &plan_options, &token, &mut sink)
                     .map(|report| JobTerminalSummaryDto {
@@ -683,6 +725,8 @@ fn start_create_internal_with_resolver(
                         record_archive_error_context(diagnostics_for_worker_lifecycle.as_ref(), &job_id, "create", kind_for_thread, &error);
                         crate::platform::archive_error::map_engine_error(error)
                     });
+
+            drop(progress_heartbeat);
 
             match result {
                 Ok(summary) => {
@@ -4016,16 +4060,42 @@ mod tests {
         panic!("timed out while waiting for job to complete");
     }
 
+    const CREATE_RENAME_TEST_WORKSPACE: &str = "ZMANAGER_CREATE_RENAME_TEST_WORKSPACE";
+
     #[test]
-    fn start_create_renames_past_a_destination_reserved_before_it_exists() {
+    fn start_create_renames_past_a_destination_reserved_by_another_process() {
         let workspace = create_temp_workspace("concurrent-reservation");
-        let source = workspace.join("input.txt");
-        fs::write(&source, "source").unwrap();
+        fs::write(workspace.join("input.txt"), "source").unwrap();
         let destination = workspace.join("backup.tar.gz");
-        let reservation = crate::destination_reservation::try_reserve(&destination).unwrap();
+        let reservation = destination_reservation::try_reserve(&destination).unwrap();
+        let child_temp = workspace.join("child-temp");
+        fs::create_dir(&child_temp).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "commands::tests::start_create_rename_process_probe", "--nocapture"])
+            .env(CREATE_RENAME_TEST_WORKSPACE, &workspace)
+            .env("TMPDIR", &child_temp)
+            .env("TEMP", &child_temp)
+            .env("TMP", &child_temp)
+            .output()
+            .unwrap();
+
+        let original_exists = destination.exists();
+        let renamed_exists = workspace.join("backup 2.tar.gz").is_file();
+        drop(reservation);
+        fs::remove_dir_all(workspace).unwrap();
+        assert!(output.status.success(), "child failed: {}", String::from_utf8_lossy(&output.stdout));
+        assert!(!original_exists);
+        assert!(renamed_exists);
+    }
+
+    #[test]
+    fn start_create_rename_process_probe() {
+        let Some(workspace) = std::env::var_os(CREATE_RENAME_TEST_WORKSPACE).map(PathBuf::from) else {
+            return;
+        };
         let request: StartCreateRequest = serde_json::from_value(serde_json::json!({
-            "sources": [source],
-            "destinationPath": destination,
+            "sources": [workspace.join("input.txt")],
+            "destinationPath": workspace.join("backup.tar.gz"),
             "format": "tarGz",
             "cleanSource": false,
             "replaceExisting": false,
@@ -4033,19 +4103,9 @@ mod tests {
         }))
         .unwrap();
         let registry = JobRegistry::new();
-        let worker_registry = registry.clone();
-        let (started, accepted) = std::sync::mpsc::channel();
-        let worker = std::thread::spawn(move || started.send(start_create_internal(request, &worker_registry)).unwrap());
-
-        let response = accepted.recv_timeout(Duration::from_secs(2));
-        drop(reservation);
-        worker.join().unwrap();
-        let created = response.expect("a reserved candidate must not block another create").unwrap();
-        let (result, _) = wait_for_job_terminal(&registry, &created.job_id);
-        assert_eq!(result.status, JobStatusDto::Completed);
-        assert!(!destination.exists());
-        assert!(workspace.join("backup 2.tar.gz").is_file());
-        let _ = fs::remove_dir_all(workspace);
+        let created = start_create_internal(request, &registry).unwrap();
+        let (result, events) = wait_for_job_terminal(&registry, &created.job_id);
+        assert_eq!(result.status, JobStatusDto::Completed, "{events:?}");
     }
 
     #[test]

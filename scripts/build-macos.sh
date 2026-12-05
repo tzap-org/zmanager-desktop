@@ -13,6 +13,7 @@ install_dir="${ZMANAGER_MACOS_INSTALL_DIR:-/Applications}"
 lsregister="${ZMANAGER_LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}"
 architecture="$(uname -m)"
 export LZMA_API_STATIC=1
+export MACOSX_DEPLOYMENT_TARGET=14.0
 
 usage() {
   cat <<'EOF'

@@ -191,6 +191,7 @@ The Microsoft Store MSIX is built from the local/offline profile.
 
 ## For users who want to go deeper
 
+- [Collect diagnostic logs](./public-docs/diagnostics.md)
 - [Release notes](https://github.com/tzap-org/zmanager-desktop/releases)
 - Engine context: [`zmanager` README](https://github.com/frankmanzhu/zmanager/blob/main/README.md)
 - TZAP context: [`TZAP` README](https://github.com/frankmanzhu/tzap/blob/main/README.md)

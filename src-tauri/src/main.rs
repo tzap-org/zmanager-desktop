@@ -57,7 +57,7 @@ fn main() {
     }
 
     let diagnostics = diagnostics::DiagnosticLog::new();
-    let _ = diagnostics.record("process", "entry", diagnostics::fields([]));
+    let _ = diagnostics.record("process", "entry", diagnostics::fields([("verboseDiagnostics", serde_json::Value::Bool(diagnostics.verbose_enabled()))]));
     let native_launch_inbox = native_launch_inbox::NativeLaunchInbox::new();
     let startup_args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let Some(event) = quick_action::hosted_auth_callback_event_from_args(startup_args.clone()) {
@@ -138,13 +138,35 @@ fn main() {
                 diagnostics::fields([("authStatus", serde_json::Value::String(initial_account_auth_status.clone()))]),
             );
             let emitter_app = app.handle().clone();
-            setup_inbox
-                .attach_emitter(std::sync::Arc::new(move |window, event| {
-                    emitter_app.emit_to(window, native_launch_inbox::NATIVE_INBOUND_EVENT_NAME, event).map_err(|error| error.to_string())
-                }))
-                .map_err(|error| std::io::Error::other(format!("failed to attach native inbox emitter: {error:?}")))?;
-            let app_data_dir = app.path().app_data_dir().map_err(|error| std::io::Error::other(format!("failed to resolve app data dir: {error}")))?;
+            let _ = setup_diagnostics.record("startup", "nativeInboxEmitterAttachStarted", diagnostics::fields([]));
+            let attach_result = setup_inbox.attach_emitter(std::sync::Arc::new(move |window, event| {
+                emitter_app.emit_to(window, native_launch_inbox::NATIVE_INBOUND_EVENT_NAME, event).map_err(|error| error.to_string())
+            }));
+            if let Err(error) = attach_result {
+                let _ = setup_diagnostics.record(
+                    "startup",
+                    "nativeInboxEmitterAttachFailed",
+                    diagnostics::fields([("error", serde_json::Value::String(format!("{error:?}")))]),
+                );
+                return Err(std::io::Error::other(format!("failed to attach native inbox emitter: {error:?}")).into());
+            }
+            let _ = setup_diagnostics.record("startup", "nativeInboxEmitterAttachCompleted", diagnostics::fields([]));
+            let _ = setup_diagnostics.record("startup", "appDataDirectoryResolveStarted", diagnostics::fields([]));
+            let app_data_dir = match app.path().app_data_dir() {
+                Ok(path) => path,
+                Err(error) => {
+                    let _ = setup_diagnostics.record(
+                        "startup",
+                        "appDataDirectoryResolveFailed",
+                        diagnostics::fields([("error", serde_json::Value::String(error.to_string()))]),
+                    );
+                    return Err(std::io::Error::other(format!("failed to resolve app data dir: {error}")).into());
+                }
+            };
+            let _ = setup_diagnostics.record("startup", "appDataDirectoryResolveCompleted", diagnostics::fields([]));
+            let _ = setup_diagnostics.record("startup", "localSendStateInitializeStarted", diagnostics::fields([]));
             let local_send = localsend::LocalSendState::new(app_data_dir, &setup_diagnostics);
+            let _ = setup_diagnostics.record("startup", "localSendStateInitializeCompleted", diagnostics::fields([]));
             let operation_reaper = app.state::<native_drag_session::NativeDragOperationRegistry>().inner().clone();
             let session_reaper = app.state::<native_drag_session::NativeDragSessionRegistry>().inner().clone();
             let job_registry_for_reaper = app.state::<job_registry::JobRegistry>().inner().clone();
@@ -176,9 +198,20 @@ fn main() {
             );
             app.manage(local_send.clone());
             app.manage(share_queue);
+            let _ = setup_diagnostics.record("startup", "localSendEventPumpStartStarted", diagnostics::fields([]));
             local_send.start_event_pump(app.handle().clone(), app.state::<job_registry::JobRegistry>().inner().clone(), setup_diagnostics.clone());
+            let _ = setup_diagnostics.record("startup", "localSendEventPumpStartCompleted", diagnostics::fields([]));
             if let Some(window) = app.get_webview_window("main") {
-                platform::configure_main_window(&window)?;
+                let _ = setup_diagnostics.record("startup", "mainWindowConfigureStarted", diagnostics::fields([]));
+                if let Err(error) = platform::configure_main_window(&window) {
+                    let _ = setup_diagnostics.record(
+                        "startup",
+                        "mainWindowConfigureFailed",
+                        diagnostics::fields([("error", serde_json::Value::String(error.to_string()))]),
+                    );
+                    return Err(error.into());
+                }
+                let _ = setup_diagnostics.record("startup", "mainWindowConfigureCompleted", diagnostics::fields([]));
             }
             Ok(())
         })
@@ -286,6 +319,9 @@ fn main() {
         .expect("failed to build ZManager desktop");
     let _ = diagnostics.record("process", "builderCompleted", diagnostics::fields([]));
     app.run(move |app_handle, event| {
+        if matches!(&event, tauri::RunEvent::Ready) {
+            let _ = exit_diagnostics.record("process", "runtimeReady", diagnostics::fields([]));
+        }
         platform::handle_run_event(&event, &native_launch_inbox);
         if let tauri::RunEvent::Exit = event {
             let _ = exit_diagnostics.record("process", "exit", diagnostics::fields([]));

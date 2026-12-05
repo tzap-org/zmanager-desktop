@@ -1,12 +1,8 @@
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-
-static RESERVED_DESTINATIONS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-
-fn reservations() -> &'static Mutex<HashSet<String>> {
-    RESERVED_DESTINATIONS.get_or_init(|| Mutex::new(HashSet::new()))
-}
+use std::{
+    fs::{self, File, OpenOptions},
+    hash::{DefaultHasher, Hash, Hasher},
+    path::{Path, PathBuf},
+};
 
 fn identity(path: &Path) -> String {
     let path = if let Some(parent) = path.parent() {
@@ -20,7 +16,7 @@ fn identity(path: &Path) -> String {
 
 #[derive(Debug)]
 pub(crate) struct DestinationReservation {
-    key: String,
+    _lock_file: File,
     path: PathBuf,
 }
 
@@ -30,22 +26,18 @@ impl DestinationReservation {
     }
 }
 
-impl Drop for DestinationReservation {
-    fn drop(&mut self) {
-        if let Ok(mut reserved) = reservations().lock() {
-            reserved.remove(&self.key);
-        }
-    }
-}
-
 pub(crate) fn try_reserve(path: impl Into<PathBuf>) -> Option<DestinationReservation> {
     let path = path.into();
     let key = identity(&path);
-    let mut reserved = reservations().lock().ok()?;
-    if !reserved.insert(key.clone()) {
-        return None;
-    }
-    Some(DestinationReservation { key, path })
+    let mut hasher = DefaultHasher::new();
+    key.hash(&mut hasher);
+    // Different launchers may give the same user different temporary directories.
+    let directory = dirs::data_local_dir()?.join("org.tzap-org.zmanager").join("destination-reservations");
+    fs::create_dir_all(&directory).ok()?;
+    let lock_path = directory.join(format!("{:016x}.lock", hasher.finish()));
+    let lock_file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(lock_path).ok()?;
+    lock_file.try_lock().ok()?;
+    Some(DestinationReservation { _lock_file: lock_file, path })
 }
 
 #[cfg(test)]
@@ -56,7 +48,7 @@ mod tests {
 
     fn unique_path() -> PathBuf {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        PathBuf::from(format!("/tmp/zmanager-destination-reservation-{}-{}.zip", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
+        std::env::temp_dir().join(format!("zmanager-destination-reservation-{}-{}.zip", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
     }
 
     #[test]
@@ -77,5 +69,35 @@ mod tests {
         }));
         assert!(result.is_err());
         assert!(try_reserve(path).is_some());
+    }
+
+    #[test]
+    fn reservation_is_exclusive_across_processes() {
+        const CHILD_PATH: &str = "ZMANAGER_DESTINATION_RESERVATION_TEST_PATH";
+        let path = unique_path();
+        let reservation = try_reserve(path.clone()).expect("parent should reserve destination");
+        let child_temp = unique_path();
+        fs::create_dir(&child_temp).expect("child temp directory");
+        let output = std::process::Command::new(std::env::current_exe().expect("test executable path"))
+            .args(["--exact", "destination_reservation::tests::reservation_process_probe", "--nocapture"])
+            .env(CHILD_PATH, &path)
+            .env("TMPDIR", &child_temp)
+            .env("TEMP", &child_temp)
+            .env("TMP", &child_temp)
+            .output()
+            .expect("child test process should start");
+        fs::remove_dir_all(child_temp).expect("remove child temp directory");
+        assert!(output.status.success(), "child failed: {}", String::from_utf8_lossy(&output.stdout));
+        drop(reservation);
+        assert!(try_reserve(path).is_some(), "destination should become available after release");
+    }
+
+    #[test]
+    fn reservation_process_probe() {
+        const CHILD_PATH: &str = "ZMANAGER_DESTINATION_RESERVATION_TEST_PATH";
+        let Ok(path) = std::env::var(CHILD_PATH) else {
+            return;
+        };
+        assert!(try_reserve(path).is_none(), "child process must not reserve the parent's destination");
     }
 }

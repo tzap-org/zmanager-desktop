@@ -38,27 +38,44 @@ export type JobProgressSnapshot = Readonly<{
   remainingMs: number | null;
   processedFiles: number;
   totalFiles: number | null;
+  preparationEntriesProcessed: number;
+  preparationEntriesTotal: number | null;
+  phaseProcessedBytes: number;
+  phaseTotalBytes: number | null;
   errorCount: number;
   warningCount: number;
   totalBytes: number | null;
   processedBytes: number;
+  preparationBytesCatalogued: number;
+  preparationBytesTotal: number | null;
   compressedBytes: number | null;
   speedBytesPerSecond: number | null;
   compressionRatio: number | null;
   currentFile: string;
   progressPercent: number | null;
+  activityProgressPercent: number | null;
   latestStatusMessage: string;
   phase?: JobPhase | null;
+  activityStage?: string | null;
 }>;
 
 export function deriveRetainedJobProgress(
   snapshot: DesktopJobSnapshotDto,
+  nowMs = Date.now(),
 ): JobProgressSnapshot {
   const facts = snapshot.progressFacts;
   const processedBytes = facts.processedBytes;
   const totalBytes = facts.totalBytes ?? null;
   const totalEntries = facts.totalEntries ?? null;
-  const elapsedMs = facts.activeElapsedMillis;
+  const preparationEntriesTotal = facts.preparationEntriesTotal ?? null;
+  const preparationBytesTotal = facts.preparationBytesTotal ?? null;
+  const updatedAtMs = /^\d+$/.test(snapshot.updatedAt)
+    ? Number(snapshot.updatedAt) * 1000
+    : Date.parse(snapshot.updatedAt);
+  const elapsedSinceSnapshotMs = snapshot.status === "running" && Number.isFinite(updatedAtMs)
+    ? Math.max(0, nowMs - updatedAtMs)
+    : 0;
+  const elapsedMs = facts.activeElapsedMillis + elapsedSinceSnapshotMs;
   const speedBytesPerSecond = elapsedMs > 0 && processedBytes > 0
     ? processedBytes / (elapsedMs / 1000)
     : null;
@@ -68,6 +85,12 @@ export function deriveRetainedJobProgress(
   const filePercent = totalEntries !== null && totalEntries > 0
     ? Math.max(0, Math.min(100, facts.processedEntries / totalEntries * 100))
     : null;
+  const preparationBytesPercent = preparationBytesTotal !== null && preparationBytesTotal > 0
+    ? Math.max(0, Math.min(100, (facts.preparationBytesCatalogued ?? 0) / preparationBytesTotal * 100))
+    : null;
+  const preparationEntriesPercent = preparationEntriesTotal !== null && preparationEntriesTotal > 0
+    ? Math.max(0, Math.min(100, (facts.preparationEntriesProcessed ?? 0) / preparationEntriesTotal * 100))
+    : null;
   const phasePercent = snapshot.kind === "tzapCreate" && facts.activePhase
     ? progressPercentForTzapPhase(
         facts.activePhase,
@@ -76,9 +99,20 @@ export function deriveRetainedJobProgress(
         facts.activePhase.startsWith("planning"),
       )
     : null;
+  const inUnphasedActivityStage = snapshot.status === "running"
+    && facts.activityStage !== null
+    && facts.activityStage !== undefined
+    && facts.activePhase == null;
+  const activityProgressPercent = snapshot.status === "running"
+    && facts.activityStage === "sourceCollection"
+    && facts.activePhase == null
+    ? preparationBytesPercent ?? preparationEntriesPercent
+    : null;
   const progressPercent = snapshot.status === "completed"
     ? 100
-    : phasePercent ?? bytePercent ?? filePercent;
+    : inUnphasedActivityStage
+      ? activityProgressPercent
+      : phasePercent ?? bytePercent ?? filePercent;
   const writtenBytes = snapshot.terminalSummary?.writtenBytes ?? null;
 
   return {
@@ -91,10 +125,16 @@ export function deriveRetainedJobProgress(
       : null,
     processedFiles: facts.processedEntries,
     totalFiles: facts.totalEntries ?? null,
+    preparationEntriesProcessed: facts.preparationEntriesProcessed ?? 0,
+    preparationEntriesTotal,
+    phaseProcessedBytes: facts.phaseProcessedBytes,
+    phaseTotalBytes: facts.phaseTotalBytes ?? null,
     errorCount: snapshot.latestFailure ? 1 : 0,
     warningCount: facts.warningCount,
     totalBytes,
     processedBytes,
+    preparationBytesCatalogued: facts.preparationBytesCatalogued ?? 0,
+    preparationBytesTotal,
     compressedBytes: writtenBytes,
     speedBytesPerSecond,
     compressionRatio: isCreateJobKind(snapshot.kind)
@@ -102,10 +142,13 @@ export function deriveRetainedJobProgress(
       : null,
     currentFile: facts.recentPaths.at(-1) ?? facts.currentPath ?? "",
     progressPercent,
+    activityProgressPercent,
     latestStatusMessage: snapshot.latestFailure?.message
       ?? facts.activePhase
+      ?? facts.activityStage
       ?? snapshot.status,
     phase: facts.activePhase ?? null,
+    activityStage: facts.activityStage ?? null,
   };
 }
 

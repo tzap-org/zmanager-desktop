@@ -1,10 +1,12 @@
 use std::{
     collections::BTreeMap,
+    ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex, mpsc},
+    thread::{self, JoinHandle},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +14,10 @@ use serde_json::Value;
 use tauri::State;
 
 const LOG_DIRECTORY_NAME: &str = "logs";
+
+pub(crate) fn current_thread_id() -> String {
+    format!("{}:{:?}", std::process::id(), std::thread::current().id())
+}
 const LOG_FILE_NAME: &str = "zmanager-diagnostics.log";
 const PREVIOUS_LOG_FILE_NAME: &str = "zmanager-diagnostics.previous.log";
 const MAX_LOG_BYTES: u64 = 4 * 1024 * 1024;
@@ -21,6 +27,32 @@ const MAX_NAME_CHARS: usize = 64;
 const MAX_STRING_CHARS: usize = 8_192;
 const MAX_ERROR_STACK_CHARS: usize = 32_768;
 const MAX_RECENT_ENTRIES: usize = 300;
+
+pub(crate) struct DiagnosticHeartbeat {
+    stop: mpsc::Sender<()>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl DiagnosticHeartbeat {
+    pub(crate) fn start(interval: Duration, mut tick: impl FnMut() + Send + 'static) -> Self {
+        let (stop, stopped) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            while stopped.recv_timeout(interval) == Err(mpsc::RecvTimeoutError::Timeout) {
+                tick();
+            }
+        });
+        Self { stop, worker: Some(worker) }
+    }
+}
+
+impl Drop for DiagnosticHeartbeat {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +84,7 @@ pub struct DiagnosticLogTailDto {
 pub struct DiagnosticLog {
     session_id: Arc<String>,
     process_id: u32,
+    verbose_enabled: bool,
     inner: Arc<Mutex<DiagnosticLogState>>,
 }
 
@@ -78,9 +111,25 @@ struct DiagnosticLogEntry<'a> {
 
 impl DiagnosticLog {
     pub fn new() -> Self {
+        Self::from_startup_options(std::env::args_os().skip(1), std::env::var_os("ZMANAGER_VERBOSE_DIAGNOSTICS").as_deref())
+    }
+
+    fn from_startup_options(mut arguments: impl Iterator<Item = OsString>, verbose_env: Option<&OsStr>) -> Self {
         let timestamp = unix_timestamp_ms();
         let process_id = std::process::id();
-        Self { session_id: Arc::new(format!("{timestamp}-{process_id}")), process_id, inner: Arc::new(Mutex::new(DiagnosticLogState::default())) }
+        let verbose_enabled =
+            verbose_env.and_then(OsStr::to_str).is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+                || arguments.any(|argument| argument == "--verbose-diagnostics");
+        Self {
+            session_id: Arc::new(format!("{timestamp}-{process_id}")),
+            process_id,
+            verbose_enabled,
+            inner: Arc::new(Mutex::new(DiagnosticLogState::default())),
+        }
+    }
+
+    pub fn verbose_enabled(&self) -> bool {
+        self.verbose_enabled
     }
 
     pub fn initialize(&self, user_log_directory: Option<PathBuf>, prefer_user_log_directory: bool) -> io::Result<()> {
@@ -139,7 +188,14 @@ impl DiagnosticLog {
         self.record_with_level("info", scope, name, fields)
     }
 
+    pub fn record_verbose(&self, scope: impl Into<String>, name: impl Into<String>, fields: BTreeMap<String, Value>) -> io::Result<()> {
+        self.record_with_level("debug", scope, name, fields)
+    }
+
     pub fn record_with_level(&self, level: &str, scope: impl Into<String>, name: impl Into<String>, fields: BTreeMap<String, Value>) -> io::Result<()> {
+        if level == "debug" && !self.verbose_enabled {
+            return Ok(());
+        }
         let mut state = self.inner.lock().expect("diagnostic log lock poisoned");
         state.sequence = state.sequence.saturating_add(1);
         let entry = DiagnosticLogEntry {
@@ -243,8 +299,13 @@ pub fn fields<const N: usize>(entries: [(&str, Value); N]) -> BTreeMap<String, V
 fn append_line(path: &Path, line: &str) -> io::Result<()> {
     rotate_if_needed(path, line.len().saturating_add(1) as u64)?;
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    file.write_all(line.as_bytes())?;
-    file.write_all(b"\n")?;
+    // Keep each JSON record and its delimiter in one append operation. Several
+    // isolated quick-action processes can write this same diagnostics file at
+    // once, so splitting these writes can merge adjacent process records.
+    let mut record = Vec::with_capacity(line.len() + 1);
+    record.extend_from_slice(line.as_bytes());
+    record.push(b'\n');
+    file.write_all(&record)?;
     file.flush()
 }
 
@@ -403,6 +464,75 @@ mod tests {
         assert_eq!(event["name"], "classified");
         assert_eq!(event["fields"]["action"], "compressZip");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn heartbeat_releases_worker_state_when_create_panics() {
+        let (sender, receiver) = mpsc::channel();
+        let result = std::panic::catch_unwind(|| {
+            let _heartbeat = DiagnosticHeartbeat::start(Duration::from_secs(60), move || {
+                let _ = sender.send(());
+            });
+            panic!("simulated create worker panic");
+        });
+        assert!(result.is_err());
+        assert_eq!(receiver.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    }
+
+    #[test]
+    fn startup_controls_enable_debug_for_buffered_and_live_events() {
+        let cases = [
+            ("default", None, None, false),
+            ("disabled", Some("0"), None, false),
+            ("invalid", Some("debug"), None, false),
+            ("env", Some("1"), None, true),
+            ("env-alias", Some(" YES "), None, true),
+            ("flag", None, Some("--verbose-diagnostics"), true),
+            ("flag-with-disabled-env", Some("0"), Some("--verbose-diagnostics"), true),
+        ];
+        for (name, verbose_env, argument, expected_verbose) in cases {
+            let directory = unique_temp_directory(name);
+            let log = DiagnosticLog::from_startup_options(argument.into_iter().map(OsString::from), verbose_env.map(OsStr::new));
+            log.record("startup", "info", fields([])).unwrap();
+            log.record_verbose("startup", "debug", fields([])).unwrap();
+            log.activate(&directory, "user").unwrap();
+            log.record_with_level("warn", "runtime", "warn", fields([])).unwrap();
+            log.record_with_level("error", "runtime", "error", fields([])).unwrap();
+            log.record_with_level("debug", "runtime", "debug", fields([])).unwrap();
+
+            let levels: Vec<String> =
+                log.recent_lines(10).unwrap().iter().map(|line| serde_json::from_str::<Value>(line).unwrap()["level"].as_str().unwrap().to_owned()).collect();
+            fs::remove_dir_all(directory).unwrap();
+            let expected = if expected_verbose { vec!["info", "debug", "warn", "error", "debug"] } else { vec!["info", "warn", "error"] };
+            assert_eq!(levels, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn rollover_replaces_the_previous_file_and_keeps_both_generations_in_the_tail() {
+        let directory = unique_temp_directory("rollover");
+        let log = DiagnosticLog::new();
+        log.activate(&directory, "user").unwrap();
+        let previous_path = directory.join(PREVIOUS_LOG_FILE_NAME);
+        fs::write(&previous_path, "{\"name\":\"expired\"}\n").unwrap();
+        let mut active_line = String::from("{\"name\":\"beforeRollover\"}");
+        active_line.extend(std::iter::repeat_n(' ', MAX_LOG_BYTES as usize - active_line.len() - 1));
+        active_line.push('\n');
+        fs::write(directory.join(LOG_FILE_NAME), &active_line).unwrap();
+
+        log.record("diagnostics", "afterRollover", fields([("password", Value::String("test-secret".into()))])).unwrap();
+
+        let previous = fs::read_to_string(previous_path).unwrap();
+        let lines = log.recent_lines(10).unwrap();
+        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(previous, active_line);
+        assert_eq!(lines.len(), 2);
+        let before: Value = serde_json::from_str(&lines[0]).unwrap();
+        let after: Value = serde_json::from_str(&lines[1]).unwrap();
+        assert_eq!(before["name"], "beforeRollover");
+        assert_eq!(after["name"], "afterRollover");
+        assert_eq!(after["fields"]["password"], "[REDACTED]");
+        assert!(!lines[1].contains("test-secret"));
     }
 
     #[test]

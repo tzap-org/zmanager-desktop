@@ -2,8 +2,9 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     sync::{Arc, Condvar, Mutex},
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 use tokio::sync::{mpsc, watch};
@@ -402,6 +403,17 @@ impl JobRegistry {
         self.with_lock(|state| state.jobs.get(job_id).map(|record| record.snapshot_sender.borrow().clone()))
     }
 
+    fn publish_clock_tick(&self, job_id: &str) {
+        self.with_lock(|state| {
+            let Some(record) = state.jobs.get_mut(job_id) else {
+                return;
+            };
+            if record.status == JobStatusDto::Running {
+                let _ = publish_record(record);
+            }
+        });
+    }
+
     pub fn openable_output_path(&self, job_id: &str, action_id: &str, artifact_id: &str) -> Option<PathBuf> {
         let snapshot = self.current_job_snapshot(job_id)?;
         let action = snapshot.available_actions.iter().find(|action| action.action_id == action_id && action.artifact_id == artifact_id)?;
@@ -756,6 +768,28 @@ impl JobRegistry {
     }
 
     pub fn emit_job_event(&self, job_id: &str, event: JobEvent) {
+        if matches!(
+            &event,
+            JobEvent::SourcePreparationStarted { .. }
+                | JobEvent::SourceEntryPrepared { .. }
+                | JobEvent::EntryMetadataCloneStarted { .. }
+                | JobEvent::EntryMetadataCloneFinished { .. }
+                | JobEvent::ProgressSourcesStarted { .. }
+                | JobEvent::ProgressSourcesPrepared { .. }
+        ) {
+            self.with_lock(|state| {
+                let Some(record) = state.jobs.get_mut(job_id) else {
+                    return;
+                };
+                if record.status.is_terminal() || record.publication_closed {
+                    return;
+                }
+                record.core_progress.apply(&event);
+                sync_core_progress(record);
+            });
+            return;
+        }
+
         let mapped_kind = match &event {
             JobEvent::Started { kind, .. } => Some(*kind),
             _ => None,
@@ -794,6 +828,24 @@ impl JobRegistry {
                 total_entries: None,
                 message: None,
             },
+            JobEvent::EntryMetadataCaptureStarted { .. }
+            | JobEvent::EntryMetadataCaptureFinished { .. }
+            | JobEvent::SourcePreparationStarted { .. }
+            | JobEvent::SourceEntryPrepared { .. }
+            | JobEvent::EntryMetadataCloneStarted { .. }
+            | JobEvent::EntryMetadataCloneFinished { .. }
+            | JobEvent::ProgressSourcesStarted { .. }
+            | JobEvent::ProgressSourcesPrepared { .. } => return,
+            JobEvent::CreateStage { stage, started, .. } => {
+                let mut dto = JobEventDto::new(JobEventKindDto::ActivityStage);
+                dto.message = Some(if *started { (*stage).to_owned() } else { String::new() });
+                dto
+            }
+            JobEvent::WriterSetupStage { stage } => {
+                let mut dto = JobEventDto::new(JobEventKindDto::ActivityStage);
+                dto.message = Some((*stage).to_owned());
+                dto
+            }
             JobEvent::BytesProcessed { path, recent_paths, bytes, total_bytes_processed, total_entries_processed, .. } => JobEventDto {
                 event_type: JobEventKindDto::BytesProcessed,
                 job_kind: None,
@@ -1257,12 +1309,16 @@ fn apply_event_to_progress(record: &mut JobRecord, event: &JobEventDto) {
         record.progress.current_path = Some(path.clone());
     }
     if matches!(event.event_type, JobEventKindDto::PhaseStarted) {
+        record.progress.activity_stage = None;
         record.progress.active_phase = event.phase;
         record.progress.phase_processed_bytes = 0;
         record.progress.phase_total_bytes = event.total_bytes;
         record.progress.phase_elapsed_millis = 0;
         record.phase_started_at = Some(Instant::now());
         record.phase_paused_duration = Duration::ZERO;
+    }
+    if matches!(event.event_type, JobEventKindDto::ActivityStage) {
+        record.progress.activity_stage = event.message.as_deref().filter(|stage| !stage.is_empty()).map(str::to_owned);
     }
     if matches!(event.event_type, JobEventKindDto::Warning) {
         record.progress.warning_count = record.progress.warning_count.saturating_add(1);
@@ -1288,8 +1344,13 @@ fn sync_core_progress(record: &mut JobRecord) {
     record.progress.current_path = core.current_path.clone();
     record.progress.recent_paths = core.recent_paths.clone();
     record.progress.active_phase = core.active_phase.map(JobPhaseDto::from);
+    record.progress.activity_stage = core.activity_stage.clone();
     record.progress.phase_processed_bytes = core.phase_processed_bytes;
     record.progress.phase_total_bytes = core.phase_total_bytes;
+    record.progress.preparation_entries_processed = core.preparation_entries_processed;
+    record.progress.preparation_entries_total = core.preparation_entries_total;
+    record.progress.preparation_bytes_catalogued = core.preparation_bytes_catalogued;
+    record.progress.preparation_bytes_total = core.preparation_bytes_total;
     record.progress.warning_count = core.warning_count;
 }
 
@@ -1444,6 +1505,14 @@ impl Drop for JobRegistry {
 pub struct JobEventCollector {
     registry: JobRegistry,
     job_id: String,
+    diagnostics: Option<crate::diagnostics::DiagnosticLog>,
+    last_progress_diagnostic_at: Instant,
+    preparation_entries_processed: u64,
+    preparation_entries_total: u64,
+    preparation_bytes_catalogued: u64,
+    preparation_bytes_total: u64,
+    clock_tick_stop: Arc<AtomicBool>,
+    clock_tick_thread: Option<JoinHandle<()>>,
 }
 
 impl JobEventCollector {
@@ -1452,7 +1521,36 @@ impl JobEventCollector {
     }
 
     pub fn new(registry: &JobRegistry, job_id: String) -> Self {
-        Self { registry: registry.clone(), job_id }
+        let clock_tick_stop = Arc::new(AtomicBool::new(false));
+        let registry_for_clock = registry.clone();
+        let job_id_for_clock = job_id.clone();
+        let stop_for_clock = clock_tick_stop.clone();
+        let clock_tick_thread = std::thread::spawn(move || {
+            while !stop_for_clock.load(Ordering::Relaxed) {
+                std::thread::park_timeout(Duration::from_secs(1));
+                if stop_for_clock.load(Ordering::Relaxed) {
+                    break;
+                }
+                registry_for_clock.publish_clock_tick(&job_id_for_clock);
+            }
+        });
+        Self {
+            registry: registry.clone(),
+            job_id,
+            diagnostics: None,
+            last_progress_diagnostic_at: Instant::now(),
+            preparation_entries_processed: 0,
+            preparation_entries_total: 0,
+            preparation_bytes_catalogued: 0,
+            preparation_bytes_total: 0,
+            clock_tick_stop,
+            clock_tick_thread: Some(clock_tick_thread),
+        }
+    }
+
+    pub fn with_diagnostics(mut self, diagnostics: Option<crate::diagnostics::DiagnosticLog>) -> Self {
+        self.diagnostics = diagnostics;
+        self
     }
 
     pub fn emit_direct(&mut self, event: JobEventDto) {
@@ -1461,9 +1559,174 @@ impl JobEventCollector {
     }
 }
 
+impl Drop for JobEventCollector {
+    fn drop(&mut self) {
+        self.clock_tick_stop.store(true, Ordering::Relaxed);
+        if let Some(clock_tick_thread) = self.clock_tick_thread.take() {
+            clock_tick_thread.thread().unpark();
+            let _ = clock_tick_thread.join();
+        }
+    }
+}
+
 impl JobEventSink for JobEventCollector {
     fn emit(&mut self, event: JobEvent) {
         self.registry.wait_if_paused(&self.job_id);
+        if let Some(diagnostics) = self.diagnostics.as_ref() {
+            let now = Instant::now();
+            match &event {
+                JobEvent::EntryMetadataCaptureStarted { .. } => {
+                    // Entry-level records can arrive for every file. The periodic
+                    // progress heartbeat gives us useful detail without making
+                    // synchronous shared-log writes part of the worker hot path.
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::EntryMetadataCaptureFinished { .. } => {
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::CreateStage { stage, started, elapsed_millis } => {
+                    let _ = diagnostics.record_verbose(
+                        "create",
+                        if *started { "stageStarted" } else { "stageFinished" },
+                        crate::diagnostics::fields([
+                            ("jobId", serde_json::json!(self.job_id.clone())),
+                            ("stage", serde_json::json!(stage)),
+                            ("elapsedMillis", serde_json::json!(elapsed_millis)),
+                        ]),
+                    );
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::EntryMetadataCloneStarted { .. } => {
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::SourcePreparationStarted { source_count, source_bytes } => {
+                    self.preparation_entries_processed = 0;
+                    self.preparation_entries_total = u64::try_from(*source_count).unwrap_or(u64::MAX);
+                    self.preparation_bytes_catalogued = 0;
+                    self.preparation_bytes_total = *source_bytes;
+                    let _ = diagnostics.record_verbose(
+                        "create",
+                        "sourcePreparationStarted",
+                        crate::diagnostics::fields([
+                            ("jobId", serde_json::json!(self.job_id.clone())),
+                            ("sourceCount", serde_json::json!(source_count)),
+                            ("sourceBytes", serde_json::json!(source_bytes)),
+                        ]),
+                    );
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::SourceEntryPrepared { source_bytes, .. } => {
+                    self.preparation_entries_processed = self.preparation_entries_processed.saturating_add(1);
+                    self.preparation_bytes_catalogued = self.preparation_bytes_catalogued.saturating_add(*source_bytes);
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::EntryMetadataCloneFinished { .. } => {
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::ProgressSourcesStarted { source_count, source_bytes } => {
+                    let _ = diagnostics.record_verbose(
+                        "create",
+                        "progressSourcesStarted",
+                        crate::diagnostics::fields([
+                            ("jobId", serde_json::json!(self.job_id.clone())),
+                            ("sourceCount", serde_json::json!(source_count)),
+                            ("sourceBytes", serde_json::json!(source_bytes)),
+                        ]),
+                    );
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::ProgressSourcesPrepared { source_count } => {
+                    let _ = diagnostics.record_verbose(
+                        "create",
+                        "progressSourcesPrepared",
+                        crate::diagnostics::fields([("jobId", serde_json::json!(self.job_id.clone())), ("sourceCount", serde_json::json!(source_count))]),
+                    );
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                JobEvent::WriterSetupStage { stage } => {
+                    let _ = diagnostics.record_verbose(
+                        "create",
+                        "writerSetupStage",
+                        crate::diagnostics::fields([("jobId", serde_json::json!(self.job_id.clone())), ("stage", serde_json::json!(stage))]),
+                    );
+                    self.registry.emit_job_event(&self.job_id, event);
+                    return;
+                }
+                _ => {}
+            }
+            let is_phase_boundary = matches!(&event, JobEvent::PhaseStarted { .. });
+            if is_phase_boundary || now.saturating_duration_since(self.last_progress_diagnostic_at) >= Duration::from_secs(5) {
+                let (event_type, phase, bytes, processed_bytes, processed_entries, path_present) = match &event {
+                    JobEvent::Started { .. } => ("started", None, None, None, None, false),
+                    JobEvent::EntryStarted { path, bytes } => ("entryStarted", None, *bytes, None, None, !path.is_empty()),
+                    JobEvent::SourcePreparationStarted { source_count, source_bytes } => {
+                        ("sourcePreparationStarted", None, Some(u64::try_from(*source_count).unwrap_or(u64::MAX)), Some(*source_bytes), None, false)
+                    }
+                    JobEvent::SourceEntryPrepared { path, source_bytes } => (
+                        "sourceEntryPrepared",
+                        None,
+                        Some(*source_bytes),
+                        Some(self.preparation_bytes_catalogued),
+                        Some(self.preparation_entries_processed),
+                        !path.is_empty(),
+                    ),
+                    JobEvent::EntryMetadataCaptureStarted { path } => ("metadataCaptureStarted", None, None, None, None, !path.is_empty()),
+                    JobEvent::EntryMetadataCaptureFinished { path, elapsed_millis } => {
+                        ("metadataCaptureFinished", None, Some(*elapsed_millis), None, None, !path.is_empty())
+                    }
+                    JobEvent::CreateStage { stage, started, elapsed_millis } => {
+                        (if *started { "stageStarted" } else { "stageFinished" }, Some(stage.to_string()), *elapsed_millis, None, None, false)
+                    }
+                    JobEvent::EntryMetadataCloneStarted { path } => ("metadataCloneStarted", None, None, None, None, !path.is_empty()),
+                    JobEvent::EntryMetadataCloneFinished { path, source_bytes, elapsed_millis } => {
+                        ("metadataCloneFinished", None, Some(*elapsed_millis), Some(*source_bytes), None, !path.is_empty())
+                    }
+                    JobEvent::ProgressSourcesStarted { source_count, source_bytes } => {
+                        ("progressSourcesStarted", None, Some(u64::try_from(*source_count).unwrap_or(u64::MAX)), Some(*source_bytes), None, false)
+                    }
+                    JobEvent::ProgressSourcesPrepared { source_count } => {
+                        ("progressSourcesPrepared", None, Some(u64::try_from(*source_count).unwrap_or(u64::MAX)), None, None, false)
+                    }
+                    JobEvent::WriterSetupStage { stage } => ("writerSetupStage", Some(stage.to_string()), None, None, None, false),
+                    JobEvent::BytesProcessed { path, bytes, total_bytes_processed, total_entries_processed, .. } => {
+                        ("bytesProcessed", None, Some(*bytes), Some(*total_bytes_processed), Some(*total_entries_processed), path.is_some())
+                    }
+                    JobEvent::PhaseStarted { phase, total_bytes } => ("phaseStarted", Some(format!("{phase:?}")), *total_bytes, None, None, false),
+                    JobEvent::PhaseBytesProcessed { phase, path, bytes, total_bytes_processed, .. } => {
+                        ("phaseBytesProcessed", Some(format!("{phase:?}")), Some(*bytes), Some(*total_bytes_processed), None, path.is_some())
+                    }
+                    JobEvent::EntryFinished { .. } => ("entryFinished", None, None, None, None, true),
+                    JobEvent::Completed { .. } => ("completed", None, None, None, None, false),
+                    JobEvent::Failed { .. } => ("failed", None, None, None, None, false),
+                    JobEvent::Cancelled { .. } => ("cancelled", None, None, None, None, false),
+                    JobEvent::Warning { .. } => ("warning", None, None, None, None, false),
+                };
+                let _ = diagnostics.record_verbose(
+                    "create",
+                    "engineEventObserved",
+                    crate::diagnostics::fields([
+                        ("jobId", serde_json::json!(self.job_id.clone())),
+                        ("workerThreadId", serde_json::json!(crate::diagnostics::current_thread_id())),
+                        ("eventType", serde_json::json!(event_type)),
+                        ("phase", serde_json::json!(phase)),
+                        ("eventBytes", serde_json::json!(bytes)),
+                        ("processedBytes", serde_json::json!(processed_bytes)),
+                        ("processedEntries", serde_json::json!(processed_entries)),
+                        ("pathPresent", serde_json::json!(path_present)),
+                    ]),
+                );
+                self.last_progress_diagnostic_at = now;
+            }
+        }
         self.registry.emit_job_event(&self.job_id, event);
     }
 }

@@ -17,6 +17,15 @@ test("macOS build bootstraps generated UniFFI Swift sources before Cargo", () =>
   assert.ok(sync < tauriBuild, "sync must precede the Tauri macOS build");
 });
 
+test("macOS build pins native libraries to the supported deployment target", () => {
+  const build = readFileSync(resolve(root, "scripts/build-macos.sh"), "utf8");
+  const deploymentTarget = build.indexOf("export MACOSX_DEPLOYMENT_TARGET=14.0");
+  const opensslSetup = build.indexOf('zmanager_configure_pinned_openssl "$rust_triple"');
+
+  assert.notEqual(deploymentTarget, -1, "OpenSSL and native tools must use the app's macOS 14 minimum");
+  assert.ok(deploymentTarget < opensslSetup, "deployment target must be set before provisioning pinned OpenSSL");
+});
+
 test("macOS build falls back to ad-hoc signing when the runner has no identities", () => {
   const build = readFileSync(resolve(root, "scripts/build-macos.sh"), "utf8");
 

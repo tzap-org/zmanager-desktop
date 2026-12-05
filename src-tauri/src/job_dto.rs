@@ -115,6 +115,7 @@ pub enum JobEventKindDto {
     BytesProcessed,
     PhaseStarted,
     PhaseBytesProcessed,
+    ActivityStage,
     EntryFinished,
     Paused,
     Resumed,
@@ -144,8 +145,13 @@ pub struct JobProgressFactsDto {
     pub current_path: Option<String>,
     pub recent_paths: Vec<String>,
     pub active_phase: Option<JobPhaseDto>,
+    pub activity_stage: Option<String>,
     pub phase_processed_bytes: u64,
     pub phase_total_bytes: Option<u64>,
+    pub preparation_entries_processed: u64,
+    pub preparation_entries_total: Option<u64>,
+    pub preparation_bytes_catalogued: u64,
+    pub preparation_bytes_total: Option<u64>,
     pub warning_count: u64,
     pub active_elapsed_millis: u64,
     pub phase_elapsed_millis: u64,
@@ -265,7 +271,6 @@ impl JobEventDto {
     }
 }
 
-#[cfg(test)]
 impl JobEventDto {
     pub fn new(event_type: JobEventKindDto) -> Self {
         Self {

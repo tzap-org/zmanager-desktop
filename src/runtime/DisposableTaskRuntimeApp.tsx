@@ -137,7 +137,7 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
     if (!isLiveDisposableTask(state)) return;
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [state]);
+  }, [state.phase]);
 
   useEffect(() => {
     void persistDiagnosticEvent({
