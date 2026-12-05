@@ -495,7 +495,9 @@ jobs:
           git init .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --depth=1 origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-          git checkout --quiet --detach "refs/tags/${RELEASE_TAG}"
+          # Keep the archive checkout's files in place; only attach Git's index
+          # and HEAD to the identical release tag snapshot.
+          git reset --quiet --mixed "refs/tags/${RELEASE_TAG}"
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
 
       - name: Build RPM package

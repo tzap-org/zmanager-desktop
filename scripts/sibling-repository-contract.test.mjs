@@ -82,6 +82,7 @@ test("release gate checks refreshed clean repositories and release workflows use
   assert.match(rpmJob, /Restore Git metadata in Fedora container/);
   assert.match(rpmJob, /git config --global --add safe\.directory "\$GITHUB_WORKSPACE"/);
   assert.match(rpmJob, /git fetch --depth=1 origin "refs\/tags\/\$\{RELEASE_TAG\}:refs\/tags\/\$\{RELEASE_TAG\}"/);
+  assert.match(rpmJob, /git reset --quiet --mixed "refs\/tags\/\$\{RELEASE_TAG\}"/);
   assert.match(rpmJob, /test "\$\(git rev-parse HEAD\)" = "\$RELEASE_SHA"/);
   assert.match(read("scripts/ensure-sibling-repos.sh"), /scripts\/release-gate\.sh" verify-build/);
   assert.doesNotMatch(workflow, /ZMANAGER_(?:TZAP|ZMANAGER)_REF/);
