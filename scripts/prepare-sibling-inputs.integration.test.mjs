@@ -15,7 +15,9 @@ import test from "node:test";
 
 const repositoryRoot = join(import.meta.dirname, "..");
 const resolverSource = join(repositoryRoot, "scripts", "prepare-sibling-inputs.sh");
-const bash = process.env.BASH ?? "bash";
+const bash = process.env.BASH ?? (process.platform === "win32"
+  ? join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe")
+  : "bash");
 
 function command(executable, args, options = {}) {
   return execFileSync(executable, args, {
@@ -153,6 +155,18 @@ test("snapshot mode reports the GitHub revision when a container checkout has no
   assert.equal(desktopRow[5], "clean");
   assert.equal(desktopRow[6], "snapshot");
   assert.equal(desktopRow[1], "https://github.com/tzap-org/build-inputs-test");
+});
+
+test("snapshot mode accepts a CRLF sibling lock", (t) => {
+  const fixture = createFixture(t);
+  const checkout = initCheckout(fixture);
+  const lock = readFileSync(fixture.catalog, "utf8");
+  writeFileSync(fixture.catalog, lock.replace(/\n/g, "\r\n"));
+
+  runResolver(fixture, ["--mode", "snapshot"]);
+
+  assert.equal(git(checkout, "rev-parse", "HEAD"), fixture.revision);
+  assert.equal(git(checkout, "status", "--porcelain=v1", "--untracked-files=all"), "");
 });
 
 test("snapshot mode clones a missing sibling cleanly before checking out its pinned SHA", (t) => {
@@ -355,7 +369,9 @@ function verifyRelease(fixture) {
   });
 }
 
-test("pre-tag release verification checks both locked Cargo graphs in a clean sibling layout", (t) => {
+test("pre-tag release verification checks both locked Cargo graphs in a clean sibling layout", {
+  skip: process.platform === "win32" && "Git for Windows rewrites fixture remotes before the Git shim can normalize their origins",
+}, (t) => {
   const fixture = createReleaseFixture(t);
   const localTzap = initCheckout(fixture);
   writeFileSync(join(localTzap, "tracked.txt"), "local patch\n");
@@ -369,7 +385,9 @@ test("pre-tag release verification checks both locked Cargo graphs in a clean si
   assert.equal(git(fixture.workspace, "status", "--porcelain"), "");
 });
 
-test("pre-tag release verification rejects a sibling pin that differs from the tagged ZManager manifest", (t) => {
+test("pre-tag release verification rejects a sibling pin that differs from the tagged ZManager manifest", {
+  skip: process.platform === "win32" && "Git for Windows rewrites fixture remotes before the Git shim can normalize their origins",
+}, (t) => {
   const fixture = createReleaseFixture(t, { drift: true });
 
   assert.throws(() => verifyRelease(fixture), (error) => {
@@ -379,7 +397,9 @@ test("pre-tag release verification rejects a sibling pin that differs from the t
   assert.equal(existsSync(fixture.cargoLog), false);
 });
 
-test("pre-tag release verification stops when the locked FFI graph cannot resolve", (t) => {
+test("pre-tag release verification stops when the locked FFI graph cannot resolve", {
+  skip: process.platform === "win32" && "Git for Windows rewrites fixture remotes before the Git shim can normalize their origins",
+}, (t) => {
   const fixture = createReleaseFixture(t, { ffiFails: true });
 
   assert.throws(() => verifyRelease(fixture), (error) => {

@@ -40,7 +40,7 @@ Until the forensic readers publish fixed codec constraints, desktop mirrors the
 reviewed forks used by the core workspace. The release lock is the authoritative
 source for their URLs and commit pins, alongside the other sibling checkouts.
 AFF4 0.3.0 and archive-core use the published `zip-forensic-core` 0.2.3
-release. The desktop follows the ZManager 2.3.0 dependency layout and does not
+release. The desktop follows the ZManager 2.4.0 dependency layout and does not
 pin separate AFF4 or ZIP forensic source checkouts.
 
 The canonical guide describes sibling selection and checkout behavior. Cargo's

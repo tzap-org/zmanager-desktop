@@ -125,9 +125,9 @@ test("the product lockfile uses the reviewed codec sources and excludes yanked c
   const versions = (name) => packageEntries(name).map((entry) => entry.match(/^version = "([^"]+)"/m)?.[1]);
 
   assert.deepEqual(versions("backhand"), ["0.25.5"]);
-  assert.deepEqual(versions("tzap-core"), ["0.3.2-dev"]);
-  assert.deepEqual(versions("tzap-plugin-keywrap"), ["0.3.2-dev"]);
-  assert.deepEqual(versions("tzap-plugin-signing"), ["0.3.2-dev"]);
+  assert.deepEqual(versions("tzap-core"), ["0.3.2"]);
+  assert.deepEqual(versions("tzap-plugin-keywrap"), ["0.3.2"]);
+  assert.deepEqual(versions("tzap-plugin-signing"), ["0.3.2"]);
   assert.deepEqual(versions("openssl"), ["0.10.82"]);
   assert.deepEqual(versions("openssl-sys"), ["0.9.118"]);
   assert.doesNotMatch(packageEntries("tzap-core")[0], /source =|checksum =/,
@@ -158,8 +158,10 @@ test("release lock captures controlled sibling commits and gate verifies them", 
   assert.match(read("scripts/release-gate.sh"), /refs\/tags\/\$zmanager_tag\^\{commit\}/);
   assert.match(read("scripts/release-gate.sh"), /require_tagged_commit tzap/);
   assert.match(read("scripts/release-gate.sh"), /ZMANAGER_NOTARIZATION_TEST/);
-  assert.equal(reviewedCoreRevision, "831a9c0a2f1ca1205f22b659c8d38175c08499f4");
-  assert.equal(reviewedTzapRevision, "6a0fc02e8c1ed43aa10c32d0611d99d0ff3d5184");
+  assert.equal(reviewedCoreRevision, "55559a38818cb6aa2fe0112df2aa7e89f7994643");
+  assert.equal(reviewedTzapRevision, "317f65534f6fb5f632581963f75940d1d574aac7");
+  assert.match(read("scripts/pin-zmanager-core-release.sh"), /TAG="\$\{1:-v2\.4\.0\}"/);
+  assert.match(read("scripts/pin-zmanager-core-release.ps1"), /\[string\]\$Tag = "v2\.4\.0"/);
   assert.match(read(".github/workflows/security-audit.yml"), /check-shared-dependency-locks\.mjs/);
   assert.match(read("scripts/ensure-sibling-repos.sh"), /check-shared-dependency-locks\.mjs/);
   const opensslSetup = read("scripts/pinned-openssl.sh");

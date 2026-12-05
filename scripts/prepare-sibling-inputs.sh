@@ -47,6 +47,8 @@ if [[ -n "$resolve_output" ]]; then
   trap 'rm -f "$tmp"' EXIT
   printf '# CI snapshot captured by scripts/prepare-sibling-inputs.sh --resolve-ci.\n# checkout-name canonical-url integration-branch resolved-commit-sha\n' > "$tmp"
   while read -r name url branch ignored extra; do
+    ignored="${ignored%$'\r'}"
+    extra="${extra%$'\r'}"
     [[ -z "${name:-}" || "$name" == \#* ]] && continue
     if [[ -n "${extra:-}" || ! "$name" =~ ^[a-z0-9][a-z0-9.-]*$ || ! "$url" =~ ^https?:// || ! "$branch" =~ ^[A-Za-z0-9._/-]+$ ]]; then
       echo "Invalid sibling catalog entry: $name $url ${branch:-}" >&2; exit 1
@@ -91,6 +93,8 @@ fi
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(basename "$root")" "$desktop_origin" "-" "${desktop_branch:-DETACHED}" "$desktop_sha" "$([[ -n "$desktop_dirty" ]] && echo dirty || echo clean)" "$mode" "$release_tag" >> "$report"
 
 while read -r name url branch sha extra; do
+  sha="${sha%$'\r'}"
+  extra="${extra%$'\r'}"
   [[ -z "${name:-}" || "$name" == \#* ]] && continue
   if ! valid_entry "$name" "$url" "$branch" "$sha" "${extra:-}"; then echo "Invalid sibling input entry: $name $url ${branch:-} ${sha:-}" >&2; exit 1; fi
   dir="$parent/$name"
