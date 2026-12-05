@@ -33,6 +33,16 @@ def release_manifest():
 
 
 class DesktopNotarizationTest(unittest.TestCase):
+    def test_resume_tag_matches_manifest_on_github_untagged_draft(self):
+        manifest = release_manifest()
+        release = {"id": 10, "tag_name": "untagged-fc5daaa641690c2c255c", "draft": True,
+                   "body": notarization.state_comment(manifest) + "release notes"}
+        with patch.object(notarization, "releases", return_value=[release]), patch.object(
+            notarization, "finish_release", return_value=True
+        ) as finish:
+            self.assertTrue(notarization.resume_drafts(manifest["tag"]))
+        finish.assert_called_once_with(release, manifest, "release notes")
+
     def test_fresh_runner_recovers_submission_after_lost_response(self):
         manifest = release_manifest()
         entry = manifest["records"][0]
@@ -90,7 +100,8 @@ class DesktopNotarizationTest(unittest.TestCase):
         for status in ("pending", "rejected"):
             with self.subTest(status=status):
                 manifest = release_manifest()
-                release = {"id": 10, "tag_name": manifest["tag"]}
+                release = {"id": 10, "tag_name": manifest["tag"], "draft": True,
+                           "body": notarization.state_comment(manifest)}
                 with patch.object(notarization, "git", return_value=COMMIT), patch.object(
                     notarization, "check_variant", return_value=status
                 ), patch.object(notarization, "finalize_package") as finalize, patch.object(
@@ -112,7 +123,7 @@ class DesktopNotarizationTest(unittest.TestCase):
             payload.write_bytes(b"release input")
             digest = notarization.sha256(payload)
             staged["platform"] = {payload.name: digest}
-            existing = {"id": 10, "tag_name": staged["tag"], "draft": True,
+            existing = {"id": 10, "tag_name": "untagged-fc5daaa641690c2c255c", "draft": True,
                         "body": notarization.state_comment(staged)}
             with patch.object(notarization, "make_manifest", return_value=release_manifest()), patch.object(
                 notarization, "releases", return_value=[existing]
@@ -131,9 +142,26 @@ class DesktopNotarizationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete or invalid"):
             notarization.validate(manifest)
 
+    def test_update_assets_uploads_to_github_untagged_draft(self):
+        manifest = release_manifest()
+        release = {"id": 10, "tag_name": "untagged-fc5daaa641690c2c255c", "draft": True,
+                   "body": notarization.state_comment(manifest)}
+        with tempfile.TemporaryDirectory() as temporary:
+            payload = pathlib.Path(temporary) / "zmanager-linux.deb"
+            payload.write_bytes(b"release input")
+            with patch.object(notarization, "api", return_value=release), patch.object(
+                notarization, "repository", return_value="tzap-org/zmanager-desktop"
+            ), patch.object(
+                notarization, "gh"
+            ) as gh:
+                notarization.update_assets(10, manifest["tag"], [payload])
+        gh.assert_called_once_with(
+            "release", "upload", release["tag_name"], str(payload), "--repo", "tzap-org/zmanager-desktop",
+            "--clobber", timeout=1800,
+        )
+
     def test_publish_requires_exact_digests_of_all_final_assets(self):
         manifest = release_manifest()
-        release = {"id": 10, "tag_name": manifest["tag"]}
         assets = {}
 
         def add_assets(expected):
@@ -149,25 +177,31 @@ class DesktopNotarizationTest(unittest.TestCase):
         def upload(_id, _tag, paths):
             add_assets({path.name: notarization.sha256(path) for path in paths})
 
-        for tamper in (True, False):
-            with self.subTest(tamper=tamper):
-                if tamper:
-                    name = next(iter(manifest["platform"]))
-                    assets[name]["digest"] = f"sha256:{'0' * 64}"
-                else:
-                    add_assets(manifest["platform"])
-                with patch.object(notarization, "git", return_value=COMMIT), patch.object(
-                    notarization, "release_assets", return_value=assets
-                ), patch.object(notarization, "update_assets", side_effect=upload), patch.object(
-                    notarization, "api"
-                ) as api:
+        for release_tag in (manifest["tag"], "untagged-fc5daaa641690c2c255c"):
+            release = {"id": 10, "tag_name": release_tag, "draft": True,
+                       "body": notarization.state_comment(manifest)}
+            for tamper in (True, False):
+                with self.subTest(release_tag=release_tag, tamper=tamper):
                     if tamper:
-                        with self.assertRaisesRegex(ValueError, "changed draft release asset"):
-                            notarization.finish_release(release, copy.deepcopy(manifest), "notes")
-                        api.assert_not_called()
+                        name = next(iter(manifest["platform"]))
+                        assets[name]["digest"] = f"sha256:{'0' * 64}"
                     else:
-                        notarization.finish_release(release, copy.deepcopy(manifest), "notes")
-                        api.assert_called_once_with("releases/10", payload={"body": "notes", "draft": False})
+                        add_assets(manifest["platform"])
+                    with patch.object(notarization, "git", return_value=COMMIT), patch.object(
+                        notarization, "release_assets", return_value=assets
+                    ), patch.object(notarization, "update_assets", side_effect=upload) as upload_call, patch.object(
+                        notarization, "api"
+                    ) as api:
+                        if tamper:
+                            with self.assertRaisesRegex(ValueError, "changed draft release asset"):
+                                notarization.finish_release(release, copy.deepcopy(manifest), "notes")
+                            api.assert_not_called()
+                        else:
+                            notarization.finish_release(release, copy.deepcopy(manifest), "notes")
+                            api.assert_called_once_with("releases/10", payload={
+                                "tag_name": manifest["tag"], "body": "notes", "draft": False,
+                            })
+                            upload_call.assert_called_once_with(10, manifest["tag"], unittest.mock.ANY)
 
 
 if __name__ == "__main__":

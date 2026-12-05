@@ -20,6 +20,7 @@ import zipfile
 VARIANTS = {(arch, profile) for arch in ("arm64", "x86_64") for profile in ("local", "online")}
 MARKER = re.compile(r"<!-- zmanager-desktop-notarization-v1\n([^\n]+)\n-->\n?")
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?")
+UNTAGGED_RELEASE = re.compile(r"untagged-[A-Za-z0-9-]+")
 SHA = re.compile(r"[0-9a-f]{64}")
 STALE_SECONDS = 48 * 60 * 60
 HISTORY_GRACE_SECONDS = 25 * 60
@@ -130,17 +131,30 @@ def releases():
         yield from page
 
 
+def release_manifest(release):
+    match = MARKER.search(release.get("body") or "")
+    return validate(json.loads(match[1])) if match else None
+
+
+def is_staged_release(release, tag):
+    if not release.get("draft"):
+        return False
+    manifest = release_manifest(release)
+    if manifest is None or manifest["tag"] != tag:
+        return False
+    release_tag = release.get("tag_name", "")
+    return release_tag == tag or UNTAGGED_RELEASE.fullmatch(release_tag) is not None
+
+
 def stage_release(records, assets):
     manifest = make_manifest(records, test=False)
     tag = manifest["tag"]
     files = sorted(assets.iterdir())
     manifest["platform"] = {file.name: sha256(file) for file in files}
-    existing = next((release for release in releases() if release["tag_name"] == tag), None)
+    release_list = list(releases())
+    existing = next((release for release in release_list if is_staged_release(release, tag)), None)
     if existing:
-        match = MARKER.search(existing.get("body") or "")
-        if not existing["draft"] or not match:
-            raise ValueError(f"A release already exists for {tag}")
-        draft = validate(json.loads(match[1]))
+        draft = release_manifest(existing)
         if any(draft[key] != manifest[key] for key in ("tag", "run", "commit", "platform", "test")):
             raise ValueError(f"Existing draft {tag} belongs to different release inputs")
         current = release_assets(existing["id"])
@@ -152,6 +166,8 @@ def stage_release(records, assets):
             update_assets(existing["id"], tag, missing)
         verify_asset_hashes(draft["platform"], release_assets(existing["id"]))
         return
+    if any(release["tag_name"] == tag for release in release_list):
+        raise ValueError(f"A release already exists for {tag}")
 
     notes = (
         "ZManager Desktop for macOS, Windows, and Linux. Default packages use the local profile. "
@@ -289,16 +305,17 @@ def verify_asset_hashes(expected, assets):
 
 def update_assets(release_id, tag, paths):
     current = api(f"releases/{release_id}")
-    if not current["draft"] or current["tag_name"] != tag:
+    if not is_staged_release(current, tag):
         raise ValueError(f"Release {tag} is no longer the staged draft")
-    gh("release", "upload", tag, *(str(path) for path in paths), "--repo", repository(),
+    gh("release", "upload", current["tag_name"], *(str(path) for path in paths), "--repo", repository(),
        "--clobber", timeout=1800)
 
 
 def finish_release(release, manifest, notes):
     release_id = release["id"]
     tag = manifest["tag"]
-    if manifest["test"] or release["tag_name"] != tag or git("rev-parse", f"refs/tags/{tag}^{{commit}}") != manifest["commit"]:
+    if (manifest["test"] or not is_staged_release(release, tag)
+            or git("rev-parse", f"refs/tags/{tag}^{{commit}}") != manifest["commit"]):
         raise ValueError(f"Draft or Git tag does not match signed inputs for {tag}")
 
     def save():
@@ -353,7 +370,7 @@ def finish_release(release, manifest, notes):
     verify_asset_hashes(expected, current)
     if set(expected) != set(current):
         raise ValueError("Unexpected draft assets; refusing to publish")
-    api(f"releases/{release_id}", payload={"body": notes, "draft": False})
+    api(f"releases/{release_id}", payload={"tag_name": tag, "body": notes, "draft": False})
     print(f"Published {tag} with verified notarized packages.")
 
 
@@ -370,16 +387,14 @@ def resume_drafts(tag):
     found = False
     success = True
     for release in releases():
-        if not release["draft"] or (tag and release["tag_name"] != tag):
+        if not release.get("draft"):
             continue
-        body = release.get("body") or ""
-        match = MARKER.search(body)
-        if match is None:
+        manifest = release_manifest(release)
+        if manifest is None or (tag and manifest["tag"] != tag):
             continue
         found = True
         try:
-            manifest = validate(json.loads(match[1]))
-            result = finish_release(release, manifest, MARKER.sub("", body, count=1))
+            result = finish_release(release, manifest, MARKER.sub("", release.get("body") or "", count=1))
             success = success and result is not False
         except RELEASE_ERRORS as error:
             report_error(release["tag_name"], error)
