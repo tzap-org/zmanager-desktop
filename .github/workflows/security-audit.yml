@@ -78,7 +78,9 @@ jobs:
           ref: ${{ inputs.checkout_ref }}
       - name: Read pinned ZManager release commit
         id: zmanager-pin
-        run: echo "sha=$(awk '$1 == \"zmanager\" { print $4 }' release-build-inputs.lock)" >> "$GITHUB_OUTPUT"
+        run: |
+          sha="$(awk '$1 == "zmanager" { print $4 }' release-build-inputs.lock)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
           repository: tzap-org/zmanager
