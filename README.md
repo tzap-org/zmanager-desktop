@@ -15,7 +15,7 @@ If someone sends you an archive and you are not sure which tool to use, start
 with ZManager. It can open a very broad range of existing files, while keeping
 new archive creation focused on formats that are fast, compatible, or secure.
 
-## Latest release: 1.2.9
+## Latest release: 1.2.10
 
 The latest release packages the cross-platform desktop app for macOS arm64 and
 x86_64, Windows x64 and ARM64, and Linux x64 and ARM64. Release assets include
@@ -23,8 +23,9 @@ macOS DMG and ZIP packages, Windows installer and portable binaries, Linux DEB
 and RPM packages, a generated third-party license bundle, and SHA256 checksums
 for verification.
 
-### What's new in 1.2.9
+### What's new in 1.2.10
 
+- Fixed macOS extension builds to use the pinned ZManager release dependency graph.
 - Updated the archive engine to ZManager 2.4.0 and TZAP to 0.3.2.
 - Browse into nested archives, choose safer overwrite or rename behavior, and get clearer results when a job completes only part of its work.
 - Added Windows portable packages with Explorer integration and improved Windows install and shell handling.
@@ -32,7 +33,7 @@ for verification.
 - Require consent before accepting LAN file transfers when the sender cannot be verified.
 - Updated audited dependencies and release build inputs.
 
-See the [full release notes](https://github.com/tzap-org/zmanager-desktop/releases/tag/v1.2.9)
+See the [full release notes](https://github.com/tzap-org/zmanager-desktop/releases/tag/v1.2.10)
 and download the installers from [GitHub Releases](https://github.com/tzap-org/zmanager-desktop/releases/latest).
 
 ## What can I do with it?

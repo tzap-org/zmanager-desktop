@@ -84,7 +84,9 @@ test("macOS native FFI targets include hosted TZAP metadata support", () => {
   const nativeBuild = readFileSync(resolve(root, "scripts/build-macos-native-targets.sh"), "utf8");
   assert.match(nativeBuild, /cargo build --release --features tzap-online --target/);
   assert.match(nativeBuild, /if \[\[ "\$\{ZMANAGER_BUILD_MODE:-local\}" == release \]\]; then\s+ffi_manifest_args\+=\(--locked\)/);
-  assert.match(nativeBuild, /\(cd "\$sibling_zmanager" && \\\s+CARGO_TARGET_DIR="\$uniffi_target" cargo build[^\n]+\\\s+"\$\{ffi_manifest_args\[@\]\}"\)/);
+  assert.match(nativeBuild, /ffi_manifest_args=\(--manifest-path "\$uniffi_manifest"\)/);
+  assert.match(nativeBuild, /if \[\[ "\$\{ZMANAGER_BUILD_MODE:-local\}" == release \]\]; then[\s\S]*?CARGO_NET_GIT_FETCH_WITH_CLI=true CARGO_TARGET_DIR="\$uniffi_target" \\\s+cargo build --release --features tzap-online --target "\$rust_triple" \\\s+"\$\{ffi_manifest_args\[@\]\}"/);
+  assert.match(nativeBuild, /else\s+# Local and snapshot builds keep using the sibling's development Cargo config\.\s+\(cd "\$sibling_zmanager" && \\\s+CARGO_TARGET_DIR="\$uniffi_target" cargo build --release --features tzap-online --target "\$rust_triple"/);
 });
 
 test("macOS artifact packaging reports and validates every post-build boundary", () => {

@@ -55,9 +55,18 @@ ffi_manifest_args=(--manifest-path "$uniffi_manifest")
 if [[ "${ZMANAGER_BUILD_MODE:-local}" == release ]]; then
   ffi_manifest_args+=(--locked)
 fi
-(cd "$sibling_zmanager" && \
-  CARGO_TARGET_DIR="$uniffi_target" cargo build --release --features tzap-online --target "$rust_triple" \
-    "${ffi_manifest_args[@]}")
+if [[ "${ZMANAGER_BUILD_MODE:-local}" == release ]]; then
+  # Use the desktop root config so release builds avoid the sibling checkout's
+  # development-only TZAP path patches while keeping its pinned lockfile.
+  CARGO_NET_GIT_FETCH_WITH_CLI=true CARGO_TARGET_DIR="$uniffi_target" \
+    cargo build --release --features tzap-online --target "$rust_triple" \
+      "${ffi_manifest_args[@]}"
+else
+  # Local and snapshot builds keep using the sibling's development Cargo config.
+  (cd "$sibling_zmanager" && \
+    CARGO_TARGET_DIR="$uniffi_target" cargo build --release --features tzap-online --target "$rust_triple" \
+      "${ffi_manifest_args[@]}")
+fi
 bin_dir=$(swift build --package-path "$package" -c release --triple "$swift_package_triple" --show-bin-path)
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")
