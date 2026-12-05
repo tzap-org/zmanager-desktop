@@ -485,10 +485,13 @@ jobs:
       - name: Restore Git metadata in Fedora container
         shell: bash
         env:
+          HOME: /root
+          GIT_DISCOVERY_ACROSS_FILESYSTEM: "1"
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           RELEASE_SHA: ${{ needs.resolve-revision.outputs.sha }}
         run: |
           dnf install -y git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git init .
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --depth=1 origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
