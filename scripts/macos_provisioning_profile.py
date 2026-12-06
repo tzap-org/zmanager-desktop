@@ -23,6 +23,13 @@ class ProfileRequirements:
     signing_identity_sha1: str
 
 
+def profile_application_identifier(entitlements: dict) -> str | None:
+    """Return the application identifier used by development and App Store profiles."""
+    return entitlements.get("com.apple.application-identifier") or entitlements.get(
+        "application-identifier"
+    )
+
+
 def decode_profile(path: Path) -> dict:
     encoded = path.read_bytes()
     try:
@@ -62,10 +69,7 @@ def profile_errors(
         errors.append("team mismatch")
 
     entitlements = profile.get("Entitlements", {})
-    application_identifier = (
-        entitlements.get("com.apple.application-identifier")
-        or entitlements.get("application-identifier")
-    )
+    application_identifier = profile_application_identifier(entitlements)
     expected_application_identifier = (
         f"{requirements.team_identifier}.{requirements.bundle_identifier}"
     )

@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from macos_provisioning_profile import profile_application_identifier
+
 
 def fail(message: str) -> None:
     raise SystemExit(message)
@@ -64,7 +66,11 @@ def check_profile(bundle: Path, team_id: str) -> None:
     identifier = read_plist(bundle / "Contents" / "Info.plist").get("CFBundleIdentifier")
     expected_app_id = f"{team_id}.{identifier}"
     team_identifiers = profile.get("TeamIdentifier", [])
-    if not isinstance(team_identifiers, list) or team_id not in team_identifiers or entitlements.get("application-identifier") != expected_app_id:
+    if (
+        not isinstance(team_identifiers, list)
+        or team_id not in team_identifiers
+        or profile_application_identifier(entitlements) != expected_app_id
+    ):
         fail(f"Embedded provisioning profile does not match {identifier}")
 
 

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+from __future__ import annotations
+
 import datetime
 import plistlib
 import tempfile
@@ -9,6 +11,7 @@ from pathlib import Path
 from macos_provisioning_profile import (
     ProfileRequirements,
     profile_errors,
+    profile_application_identifier,
     select_profile,
 )
 
@@ -47,6 +50,17 @@ def profile(
 
 
 class MacOSProvisioningProfileTests(unittest.TestCase):
+    def test_reads_application_identifier_from_apple_store_profile_key(self) -> None:
+        expected = "9PMA523YY4.org.tzap-org.zmanager"
+        self.assertEqual(
+            profile_application_identifier({"com.apple.application-identifier": expected}),
+            expected,
+        )
+        self.assertEqual(
+            profile_application_identifier({"application-identifier": expected}),
+            expected,
+        )
+
     def test_accepts_matching_profile_with_additional_authorized_groups(self) -> None:
         self.assertEqual(profile_errors(profile(), REQUIREMENTS, NOW), [])
 

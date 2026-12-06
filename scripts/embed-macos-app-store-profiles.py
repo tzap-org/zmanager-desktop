@@ -10,6 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from macos_provisioning_profile import profile_application_identifier
+
 
 def fail(message: str) -> None:
     raise SystemExit(message)
@@ -81,7 +83,11 @@ def main() -> None:
                 if profile is None:
                     continue
                 entitlements = profile.get("Entitlements", {})
-                profile_app_id = entitlements.get("application-identifier") if isinstance(entitlements, dict) else None
+                profile_app_id = (
+                    profile_application_identifier(entitlements)
+                    if isinstance(entitlements, dict)
+                    else None
+                )
                 team_identifiers = profile.get("TeamIdentifier", [])
                 if profile_app_id == f"{team_id}.{identifier}" and team_id in team_identifiers:
                     matches.append(profile_path)
