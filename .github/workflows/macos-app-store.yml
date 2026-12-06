@@ -26,7 +26,6 @@ jobs:
       ZMANAGER_BUILD_NUMBER: ${{ github.run_number }}
       ZMANAGER_MACOS_DISTRIBUTION: app-store
       ZMANAGER_APP_STORE_VERSION: ${{ inputs.app_version }}
-      ZMANAGER_MACOS_STAGE_DIR: ${{ runner.temp }}/zmanager-app-store
       ZMANAGER_TZAP_BUILD_ENV: prod
     steps:
       - name: Validate App Store version
@@ -127,6 +126,8 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build signed App Store package
+        env:
+          ZMANAGER_MACOS_STAGE_DIR: ${{ runner.temp }}/zmanager-app-store
         run: |
           scripts/build-macos.sh --skip-tests --no-install --arch arm64 --profile local \
             --distribution app-store --bundle pkg
