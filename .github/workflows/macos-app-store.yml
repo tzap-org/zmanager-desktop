@@ -27,7 +27,6 @@ jobs:
       ZMANAGER_MACOS_DISTRIBUTION: app-store
       ZMANAGER_APP_STORE_VERSION: ${{ inputs.app_version }}
       ZMANAGER_MACOS_STAGE_DIR: ${{ runner.temp }}/zmanager-app-store
-      ZMANAGER_MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_APP_STORE_INSTALLER_IDENTITY }}
       ZMANAGER_TZAP_BUILD_ENV: prod
     steps:
       - name: Validate App Store version
@@ -80,6 +79,7 @@ jobs:
           : "${PREVIEW_PROFILE:?missing Quick Look preview provisioning profile}"
           : "${THUMBNAIL_PROFILE:?missing Quick Look thumbnail provisioning profile}"
 
+          umask 077
           keychain="$RUNNER_TEMP/zmanager-app-store.keychain-db"
           keychain_password="$(openssl rand -hex 32)"
           mkdir -p "$RUNNER_TEMP/app-store-profiles"
@@ -88,8 +88,16 @@ jobs:
           security unlock-keychain -p "$keychain_password" "$keychain"
           printf '%s' "$APP_DISTRIBUTION_P12" | base64 -D > "$RUNNER_TEMP/app-distribution.p12"
           printf '%s' "$INSTALLER_P12" | base64 -D > "$RUNNER_TEMP/app-installer.p12"
-          security import "$RUNNER_TEMP/app-distribution.p12" -k "$keychain" -P "$APP_DISTRIBUTION_PASSWORD" -T /usr/bin/codesign
-          security import "$RUNNER_TEMP/app-installer.p12" -k "$keychain" -P "$INSTALLER_PASSWORD" -T /usr/bin/codesign
+          printf '%s' "$APP_DISTRIBUTION_PASSWORD" > "$RUNNER_TEMP/app-distribution-password"
+          printf '%s' "$INSTALLER_PASSWORD" > "$RUNNER_TEMP/app-installer-password"
+          openssl pkcs12 -legacy -in "$RUNNER_TEMP/app-distribution.p12" -nodes \
+            -out "$RUNNER_TEMP/app-distribution.pem" \
+            -passin "file:$RUNNER_TEMP/app-distribution-password"
+          openssl pkcs12 -legacy -in "$RUNNER_TEMP/app-installer.p12" -nodes \
+            -out "$RUNNER_TEMP/app-installer.pem" \
+            -passin "file:$RUNNER_TEMP/app-installer-password"
+          security import "$RUNNER_TEMP/app-distribution.pem" -k "$keychain" -f pemseq -T /usr/bin/codesign
+          security import "$RUNNER_TEMP/app-installer.pem" -k "$keychain" -f pemseq -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
           security list-keychains -d user -s "$keychain"
 
@@ -137,3 +145,4 @@ jobs:
         run: |
           security delete-keychain "${ZMANAGER_CI_KEYCHAIN:-$RUNNER_TEMP/zmanager-app-store.keychain-db}" 2>/dev/null || true
           rm -f "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP"/app-store-profiles/*.provisionprofile
+          rm -f "$RUNNER_TEMP"/*.pem "$RUNNER_TEMP"/*-password
