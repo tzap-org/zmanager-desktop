@@ -82,7 +82,7 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          brew install cmake lz4 xz ripgrep
+          brew install cmake lz4 xz ripgrep openssl@3
           rustup target add aarch64-apple-darwin
           npm ci
           scripts/sync-uniffi-swift-bindings.sh
@@ -111,8 +111,9 @@ jobs:
           : "${THUMBNAIL_PROFILE:?missing Quick Look thumbnail provisioning profile}"
 
           umask 077
+          openssl3="$(brew --prefix openssl@3)/bin/openssl"
           keychain="$RUNNER_TEMP/zmanager-app-store.keychain-db"
-          keychain_password="$(openssl rand -hex 32)"
+          keychain_password="$("$openssl3" rand -hex 32)"
           mkdir -p "$RUNNER_TEMP/app-store-profiles"
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
@@ -121,10 +122,10 @@ jobs:
           printf '%s' "$INSTALLER_P12" | base64 -D > "$RUNNER_TEMP/app-installer.p12"
           printf '%s' "$APP_DISTRIBUTION_PASSWORD" > "$RUNNER_TEMP/app-distribution-password"
           printf '%s' "$INSTALLER_PASSWORD" > "$RUNNER_TEMP/app-installer-password"
-          openssl pkcs12 -legacy -in "$RUNNER_TEMP/app-distribution.p12" -nodes \
+          "$openssl3" pkcs12 -legacy -in "$RUNNER_TEMP/app-distribution.p12" -nodes \
             -out "$RUNNER_TEMP/app-distribution.pem" \
             -passin "file:$RUNNER_TEMP/app-distribution-password"
-          openssl pkcs12 -legacy -in "$RUNNER_TEMP/app-installer.p12" -nodes \
+          "$openssl3" pkcs12 -legacy -in "$RUNNER_TEMP/app-installer.p12" -nodes \
             -out "$RUNNER_TEMP/app-installer.pem" \
             -passin "file:$RUNNER_TEMP/app-installer-password"
           security import "$RUNNER_TEMP/app-distribution.pem" -k "$keychain" -f pemseq -T /usr/bin/codesign
