@@ -12,17 +12,40 @@ on:
 permissions:
   contents: read
 
+env:
+  ZMANAGER_BUILD_MODE: snapshot
+  ZMANAGER_BUILD_INPUTS_LOCK: .build-inputs/ci-sibling-inputs.lock
+
 concurrency:
   group: macos-app-store-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  resolve-sibling-inputs:
+    name: Resolve sibling snapshot
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Install Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - name: Resolve configured sibling branch heads
+        run: bash scripts/prepare-sibling-inputs.sh --lockfile release-build-inputs.lock --resolve-ci target/ci-sibling-inputs.lock
+      - name: Upload sibling snapshot
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-sibling-inputs
+          path: target/ci-sibling-inputs.lock
+          if-no-files-found: error
+
   package:
     name: Build signed App Store upload package
     runs-on: macos-15
+    needs: resolve-sibling-inputs
     env:
       APP_VERSION: ${{ inputs.app_version }}
-      ZMANAGER_BUILD_MODE: release
       ZMANAGER_BUILD_NUMBER: ${{ github.run_number }}
       ZMANAGER_MACOS_DISTRIBUTION: app-store
       ZMANAGER_APP_STORE_VERSION: ${{ inputs.app_version }}
@@ -41,6 +64,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Download sibling snapshot
+        uses: actions/download-artifact@v7
+        with:
+          name: ci-sibling-inputs
+          path: .build-inputs
+
+      - name: Prepare frozen sibling snapshot
+        shell: bash
+        run: bash scripts/ensure-sibling-repos.sh --mode snapshot --lockfile "$ZMANAGER_BUILD_INPUTS_LOCK"
+
       - name: Install Node.js
         uses: actions/setup-node@v6
         with:
@@ -52,7 +85,6 @@ jobs:
           brew install cmake lz4 xz ripgrep
           rustup target add aarch64-apple-darwin
           npm ci
-          scripts/ensure-sibling-repos.sh --mode release
           scripts/sync-uniffi-swift-bindings.sh
           source scripts/pinned-openssl.sh
           zmanager_configure_pinned_openssl aarch64-apple-darwin
