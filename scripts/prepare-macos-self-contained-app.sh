@@ -15,13 +15,17 @@ frameworks="$app/Contents/Frameworks"
 finder_appex="$app/Contents/PlugIns/ZManagerFinderExtension.appex"
 mkdir -p "$frameworks"
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-canonical_version=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$repo_root/package.json")
+canonical_version=${ZMANAGER_APP_STORE_VERSION:-$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$repo_root/package.json")}
 build_number=${ZMANAGER_BUILD_NUMBER:-1}
 [[ $build_number =~ ^[1-9][0-9]*$ ]] || { echo "ZMANAGER_BUILD_NUMBER must be a positive integer" >&2; exit 2; }
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $canonical_version" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build_number" "$app/Contents/Info.plist"
 
 "$repo_root/scripts/build-macos-native-targets.sh" "$app" "$architecture"
+if [[ ${ZMANAGER_MACOS_DISTRIBUTION:-direct} == app-store && -n ${ZMANAGER_APP_STORE_PROFILE_DIR:-} ]]; then
+  python3 "$repo_root/scripts/embed-macos-app-store-profiles.py" \
+    "$app" "$ZMANAGER_APP_STORE_PROFILE_DIR" "${ZMANAGER_TEAM_ID:-}"
+fi
 
 minimum_macos="14.0"
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $minimum_macos" "$app/Contents/Info.plist"
@@ -99,6 +103,9 @@ identity=${ZMANAGER_CODESIGN_IDENTITY:--}
 identity_label=${ZMANAGER_CODESIGN_IDENTITY_LABEL:-$identity}
 options=()
 main_entitlements="$repo_root/packaging/macos/ZManager.entitlements"
+if [[ ${ZMANAGER_MACOS_DISTRIBUTION:-direct} == app-store ]]; then
+  main_entitlements="$repo_root/packaging/macos/AppStore/ZManager.entitlements"
+fi
 finder_entitlements="$repo_root/packaging/macos/FinderExtension/ZManagerFinderExtension.entitlements"
 app_group_identifier=${ZMANAGER_APP_GROUP_IDENTIFIER:-}
 if [[ -z "$app_group_identifier" ]]; then

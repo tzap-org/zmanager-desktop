@@ -25,16 +25,15 @@ for verification.
 
 ### What's new in 1.2.10
 
-- Fixed macOS extension builds to use the pinned ZManager release dependency graph.
-- Updated the archive engine to ZManager 2.4.0 and TZAP to 0.3.2.
-- Browse into nested archives, choose safer overwrite or rename behavior, and get clearer results when a job completes only part of its work.
-- Added Windows portable packages with Explorer integration and improved Windows install and shell handling.
-- Improved job details, progress reporting, diagnostics, and macOS Finder integration.
+- Open nested archives from the current archive view, with navigation to move into and back out of embedded archives.
+- Choose whether extraction should replace or skip existing files. If a destination cannot be used, ZManager can choose a safe renamed destination and report partial results clearly.
+- Follow longer jobs with improved progress, per-job details, warnings, and diagnostics, including when a job finishes only part of its work.
+- Install a Windows portable package with Explorer integration, alongside fixes to Windows install, shell ownership, and architecture handling.
+- Get more reliable macOS Finder integration and release builds. The macOS extension now uses the pinned ZManager release dependency graph.
 - Require consent before accepting LAN file transfers when the sender cannot be verified.
-- Updated audited dependencies and release build inputs.
+- Update the archive engine to ZManager 2.4.0 and TZAP to 0.3.2, with refreshed audited dependencies and release inputs.
 
-See the [full release notes](https://github.com/tzap-org/zmanager-desktop/releases/tag/v1.2.10)
-and download the installers from [GitHub Releases](https://github.com/tzap-org/zmanager-desktop/releases/latest).
+These notes cover changes since 1.2.8, including the work prepared for 1.2.9. See the [full 1.2.8–1.2.10 release notes](https://github.com/tzap-org/zmanager-desktop/releases/tag/v1.2.10) and download the installers from [GitHub Releases](https://github.com/tzap-org/zmanager-desktop/releases/latest).
 
 ## What can I do with it?
 

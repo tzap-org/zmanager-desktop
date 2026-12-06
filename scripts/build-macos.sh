@@ -9,6 +9,8 @@ skip_tests=0
 install_application=1
 bundle_kind="all"
 build_profile="local"
+distribution_kind="direct"
+bundle_kind_explicit=0
 install_dir="${ZMANAGER_MACOS_INSTALL_DIR:-/Applications}"
 lsregister="${ZMANAGER_LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}"
 architecture="$(uname -m)"
@@ -17,7 +19,7 @@ export MACOSX_DEPLOYMENT_TARGET=14.0
 
 usage() {
   cat <<'EOF'
-Usage: scripts/build-macos.sh [--install-deps] [--skip-tests] [--no-install] [--install-dir PATH] [--bundle app|dmg|all] [--arch arm64|x86_64] [--profile local|online]
+Usage: scripts/build-macos.sh [--install-deps] [--skip-tests] [--no-install] [--install-dir PATH] [--bundle app|dmg|pkg|all] [--arch arm64|x86_64] [--profile local|online] [--distribution direct|app-store]
 
 Builds and stages the unified macOS Tauri Release Bundle under
 /tmp/zmanager-desktop-macos-local or /tmp/zmanager-desktop-macos-online
@@ -45,9 +47,10 @@ Options:
   --no-install    Build and stage artifacts without installing the application.
   --install-dir   Install into PATH instead of /Applications. This can also be
                   set with ZMANAGER_MACOS_INSTALL_DIR.
-  --bundle VALUE  Build app, dmg, or all bundles. Default: all.
+  --bundle VALUE  Build app, dmg, pkg, or all bundles. Default: all.
   --arch VALUE    Build a separate arm64 or x86_64 artifact. Default: host architecture.
   --profile VALUE Build the local (offline) or online profile. Default: local.
+  --distribution   Build the direct-download app or Mac App Store variant. Default: direct.
   -h, --help      Show this help.
 EOF
 }
@@ -78,6 +81,15 @@ while (($#)); do
         exit 2
       fi
       bundle_kind="$2"
+      bundle_kind_explicit=1
+      shift
+      ;;
+    --distribution)
+      if (($# < 2)); then
+        echo "--distribution requires direct or app-store." >&2
+        exit 2
+      fi
+      distribution_kind="$2"
       shift
       ;;
     --arch)
@@ -110,13 +122,40 @@ while (($#)); do
 done
 
 case "$bundle_kind" in
-  app|dmg|all)
+  app|dmg|pkg|all)
     ;;
   *)
-    echo "Unsupported bundle value: $bundle_kind (expected app, dmg, or all)." >&2
+    echo "Unsupported bundle value: $bundle_kind (expected app, dmg, pkg, or all)." >&2
     exit 2
     ;;
 esac
+
+case "$distribution_kind" in
+  direct|app-store)
+    ;;
+  *)
+    echo "Unsupported distribution value: $distribution_kind (expected direct or app-store)." >&2
+    exit 2
+    ;;
+esac
+
+if [[ $distribution_kind == app-store ]]; then
+  [[ $bundle_kind_explicit == 1 ]] || bundle_kind=pkg
+  [[ $build_profile == local ]] || {
+    echo "The Mac App Store build currently supports only the local/offline profile." >&2
+    exit 2
+  }
+  [[ $bundle_kind == app || $bundle_kind == pkg ]] || {
+    echo "The Mac App Store distribution supports only --bundle app or --bundle pkg." >&2
+    exit 2
+  }
+  install_application=0
+fi
+
+if [[ $distribution_kind == direct && $bundle_kind == pkg ]]; then
+  echo "--bundle pkg requires --distribution app-store." >&2
+  exit 2
+fi
 
 case "$build_profile" in
   local|online)
@@ -148,19 +187,60 @@ codesign_identities="$(security find-identity -v -p codesigning 2>/dev/null || t
 official_team_id=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["teamIdentifier"])' \
   "$repo_root/packaging/macos/product-identity.json")
 if [[ -z "$codesign_identity" ]]; then
-  git_identity_email=$(git config user.email 2>/dev/null || true)
-  if [[ -n "$git_identity_email" ]]; then
-    team_identity_record=$(grep -F "Apple Development: $git_identity_email" <<<"$codesign_identities" | sed -n '1p' || true)
+  team_identity_record=""
+  if [[ $distribution_kind == app-store ]]; then
+    team_identity_record=$(grep -F 'Apple Distribution:' <<<"$codesign_identities" | sed -n '1p' || true)
+  else
+    git_identity_email=$(git config user.email 2>/dev/null || true)
+    if [[ -n "$git_identity_email" ]]; then
+      team_identity_record=$(grep -F "Apple Development: $git_identity_email" <<<"$codesign_identities" | sed -n '1p' || true)
+    fi
+    [[ -n ${team_identity_record:-} ]] || team_identity_record=$(grep -F 'Apple Development:' <<<"$codesign_identities" | sed -n '1p' || true)
+    [[ -n "$team_identity_record" ]] || team_identity_record=$(grep -F 'Apple Distribution:' <<<"$codesign_identities" | sed -n '1p' || true)
   fi
-  [[ -n ${team_identity_record:-} ]] || team_identity_record=$(grep -F 'Apple Development:' <<<"$codesign_identities" | sed -n '1p' || true)
-  [[ -n "$team_identity_record" ]] || team_identity_record=$(grep -F 'Apple Distribution:' <<<"$codesign_identities" | sed -n '1p' || true)
-  codesign_identity=$(awk '{print $2}' <<<"$team_identity_record")
+  if [[ $distribution_kind == app-store ]]; then
+    codesign_identity=$(sed -E 's/^[^\"]*\"([^\"]+)\".*/\1/' <<<"$team_identity_record")
+  else
+    codesign_identity=$(awk '{print $2}' <<<"$team_identity_record")
+  fi
   codesign_identity="${codesign_identity:--}"
 fi
 if [[ "$codesign_identity" != "-" ]] &&
   ! grep -F "$codesign_identity" <<<"$codesign_identities" >/dev/null; then
   echo "The configured macOS code-signing identity is not available in Keychain." >&2
   exit 1
+fi
+if [[ $distribution_kind == app-store && $bundle_kind == pkg ]]; then
+  [[ $codesign_identity == "Apple Distribution:"* ]] || {
+    echo "A Mac App Distribution (Apple Distribution) identity is required for a Mac App Store package." >&2
+    exit 1
+  }
+  profile_dir="${ZMANAGER_APP_STORE_PROFILE_DIR:-}"
+  [[ -n "$profile_dir" && -d "$profile_dir" ]] || {
+    echo "Set ZMANAGER_APP_STORE_PROFILE_DIR to a directory containing profiles for the app and each app extension." >&2
+    exit 1
+  }
+  installer_identity="${ZMANAGER_MACOS_INSTALLER_IDENTITY:-}"
+  if [[ -z "$installer_identity" ]]; then
+    installer_identity=$(security find-identity -v 2>/dev/null | sed -n 's/.*"\(3rd Party Mac Developer Installer:.*\)"/\1/p' | sed -n '1p')
+  fi
+  [[ $installer_identity == "3rd Party Mac Developer Installer:"* ]] || {
+    echo "A Mac Installer Distribution identity is required to create the App Store .pkg." >&2
+    exit 1
+  }
+  installer_identity_record=$(security find-identity -v 2>/dev/null | grep -F "$installer_identity" || true)
+  [[ -n "$installer_identity_record" ]] || {
+    echo "The configured Mac Installer Distribution identity is not available in Keychain." >&2
+    exit 1
+  }
+  installer_team_id=$(sed -E 's/.*\(([A-Z0-9]+)\)$/\1/' <<<"$installer_identity")
+  expected_team_id="${ZMANAGER_TEAM_ID:-$official_team_id}"
+  [[ $installer_team_id == "$expected_team_id" ]] || {
+    echo "The Mac Installer Distribution identity must belong to the app's Apple team ($expected_team_id)." >&2
+    exit 1
+  }
+  export ZMANAGER_MACOS_INSTALLER_IDENTITY="$installer_identity"
+  export ZMANAGER_APP_STORE_PROFILE_DIR="$profile_dir"
 fi
 team_id="${ZMANAGER_TEAM_ID:-}"
 app_group_name=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["appGroupName"])' \
@@ -314,6 +394,25 @@ bundle_root="$cargo_target_dir/$rust_triple/release/bundle"
 rm -rf "$bundle_root/macos"
 
 build_number="${ZMANAGER_BUILD_NUMBER:-$(git rev-list --count HEAD)}"
+version=$(node -p 'require("./package.json").version')
+tauri_config_override=""
+if [[ $distribution_kind == app-store ]]; then
+  app_store_version="${ZMANAGER_APP_STORE_VERSION:-${version%-dev}}"
+  [[ $app_store_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    echo "ZMANAGER_APP_STORE_VERSION must be a numeric three-part version (for example, 1.2.11)." >&2
+    exit 2
+  }
+  version="$app_store_version"
+  export ZMANAGER_APP_STORE_VERSION="$app_store_version"
+  tauri_config_override=$(mktemp "${TMPDIR:-/tmp}/zmanager-tauri-app-store.XXXXXX")
+  /usr/bin/python3 - "$tauri_config_override" "$app_store_version" <<'PY'
+import json
+import sys
+with open(sys.argv[1], "w", encoding="utf-8") as destination:
+    json.dump({"version": sys.argv[2]}, destination)
+PY
+  trap 'rm -f "$tauri_config_override"' EXIT
+fi
 os_label="MacOS"
 build_id="${os_label}-${architecture}-${build_profile}-${build_number}"
 export ZMANAGER_BUILD_NUMBER="$build_number"
@@ -325,6 +424,7 @@ export VITE_ENABLE_HOSTED_CAPABILITIES="$( [[ "$build_profile" == online ]] && e
 echo "Build: ${build_id}"
 
 tauri_args=(build --bundles app --no-sign --target "$rust_triple")
+[[ -z $tauri_config_override ]] || tauri_args+=(--config "$tauri_config_override")
 if [[ "$build_profile" == online ]]; then
   tauri_args+=(-- --no-default-features --features online-profile)
 else
@@ -342,7 +442,6 @@ if ((${#applications[@]} != 1)); then
 fi
 application="${applications[0]}"
 
-version=$(node -p 'require("./package.json").version')
 artifact_product="ZManager"
 if [[ "$build_profile" == online ]]; then
   artifact_product="ZManager-full"
@@ -412,7 +511,36 @@ else
 fi
 export ZMANAGER_TEAM_ID="$team_id"
 export ZMANAGER_APP_GROUP_IDENTIFIER="$team_id.$app_group_name"
+export ZMANAGER_MACOS_DISTRIBUTION="$distribution_kind"
 scripts/prepare-macos-self-contained-app.sh "$staged_app" "$architecture"
+
+if [[ $distribution_kind == app-store ]]; then
+  app_store_gate_args=("$staged_app" "$team_id")
+  [[ $bundle_kind != pkg ]] || app_store_gate_args+=(--require-profiles)
+  python3 scripts/verify-macos-app-store-bundle.py "${app_store_gate_args[@]}"
+  if [[ $bundle_kind == pkg ]]; then
+    [[ $installer_team_id == "$team_id" ]] || {
+      echo "The Mac Installer Distribution identity must belong to the same Apple team as the app." >&2
+      exit 1
+    }
+    pkg_artifact="$stage_dir/$artifact_base.pkg"
+    rm -f "$pkg_artifact"
+    run_packaging_step "create signed App Store package" productbuild --sign "$installer_identity" \
+      --component "$staged_app" /Applications "$pkg_artifact"
+    pkgutil --check-signature "$pkg_artifact"
+    [[ -s "$pkg_artifact" ]] || {
+      echo "Mac App Store package was not created: $pkg_artifact" >&2
+      report_packaging_state
+      exit 1
+    }
+  fi
+  if [[ $bundle_kind == app ]]; then
+    echo "Sandboxed Mac App Store app bundle is ready for local testing: $staged_app"
+  else
+    echo "Signed Mac App Store package is ready: $pkg_artifact"
+  fi
+  exit 0
+fi
 
 create_zip() {
   rm -f "$zip_artifact"
