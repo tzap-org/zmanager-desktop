@@ -129,7 +129,8 @@ jobs:
             -out "$RUNNER_TEMP/app-installer.pem" \
             -passin "file:$RUNNER_TEMP/app-installer-password"
           security import "$RUNNER_TEMP/app-distribution.pem" -k "$keychain" -f pemseq -T /usr/bin/codesign
-          security import "$RUNNER_TEMP/app-installer.pem" -k "$keychain" -f pemseq -T /usr/bin/codesign
+          security import "$RUNNER_TEMP/app-installer.pem" -k "$keychain" -f pemseq \
+            -T /usr/bin/codesign -T /usr/bin/productbuild
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
           security list-keychains -d user -s "$keychain"
 
