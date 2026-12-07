@@ -202,6 +202,7 @@ jobs:
           export API_PRIVATE_KEYS_DIR="$private_keys"
           package=$(find "$RUNNER_TEMP/zmanager-app-store" -maxdepth 1 -type f -name '*.pkg' -print -quit)
           [[ -n $package && -s $package ]] || { echo "Signed App Store package was not found." >&2; exit 1; }
+          upload_log="$RUNNER_TEMP/app-store-upload.log"
           xcrun altool --upload-package "$package" \
             --type macos \
             --apple-id "$ZMANAGER_APP_STORE_APPLE_ID" \
@@ -209,7 +210,11 @@ jobs:
             --bundle-version "$ZMANAGER_BUILD_NUMBER" \
             --bundle-short-version-string "$ZMANAGER_APP_STORE_VERSION" \
             --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
-            --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+            --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" 2>&1 | tee "$upload_log"
+          if grep -Fq 'Cannot be used with TestFlight' "$upload_log"; then
+            echo "App Store Connect accepted the package upload but marked the build ineligible for TestFlight." >&2
+            exit 1
+          fi
 
       - name: Remove signing credentials
         if: always()

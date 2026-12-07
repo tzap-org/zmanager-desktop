@@ -108,6 +108,18 @@ test("macOS application bundles claim both native URL schemes", () => {
   assert.match(releaseGate, /CFBundleURLSchemes.*\["zmanager", "tzap"\]/s);
 });
 
+test("App Store signing embeds matching application identifiers in every provisioned bundle", () => {
+  const prepare = readFileSync(resolve(root, "scripts/prepare-macos-self-contained-app.sh"), "utf8");
+  const verify = readFileSync(resolve(root, "scripts/verify-macos-app-store-bundle.py"), "utf8");
+  const workflow = readFileSync(resolve(root, ".github/workflows/macos-app-store.yml"), "utf8");
+
+  assert.match(prepare, /entitlements\["com\.apple\.application-identifier"\] = f"\{team_id\}\.\{identifier\}"/);
+  assert.match(prepare, /entitlements\["com\.apple\.developer\.team-identifier"\] = team_id/);
+  assert.match(verify, /Code signature application identifier does not match/);
+  assert.match(verify, /Code signature team entitlement does not match/);
+  assert.match(workflow, /Cannot be used with TestFlight/);
+});
+
 test("release packaging scripts verify Rust in the release profile and stage Linux test inputs", () => {
   assert.match(readFileSync(resolve(root, "scripts/build-macos.sh"), "utf8"), /cargo test --release\)/);
   const linuxVerification = readFileSync(resolve(root, "scripts/verify-linux-build.sh"), "utf8");

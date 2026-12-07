@@ -108,22 +108,42 @@ if [[ ${ZMANAGER_MACOS_DISTRIBUTION:-direct} == app-store ]]; then
 fi
 finder_entitlements="$repo_root/packaging/macos/FinderExtension/ZManagerFinderExtension.entitlements"
 app_group_identifier=${ZMANAGER_APP_GROUP_IDENTIFIER:-}
+configured_team_id=${ZMANAGER_TEAM_ID:-}
 if [[ -z "$app_group_identifier" ]]; then
-  configured_team_id=${ZMANAGER_TEAM_ID:-$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["teamIdentifier"])' "$repo_root/packaging/macos/product-identity.json")}
+  configured_team_id=${configured_team_id:-$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["teamIdentifier"])' "$repo_root/packaging/macos/product-identity.json")}
   app_group_name=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["appGroupName"])' "$repo_root/packaging/macos/product-identity.json")
   app_group_identifier="$configured_team_id.$app_group_name"
 fi
 signing_work=$(mktemp -d "${TMPDIR:-/tmp}/zmanager-signing-entitlements.XXXXXX")
 trap 'rm -rf "$signing_work"' EXIT
-/usr/bin/python3 - "$main_entitlements" "$finder_entitlements" "$signing_work" "$app_group_identifier" <<'PY'
+/usr/bin/python3 - "$main_entitlements" "$finder_entitlements" \
+  "$repo_root/packaging/macos/QuickLook/ZManagerQuickLook.entitlements" \
+  "$signing_work" "$app_group_identifier" "$configured_team_id" "$app" \
+  "$finder_appex" "$app/Contents/PlugIns/ZManagerQuickLookPreview.appex" \
+  "$app/Contents/PlugIns/ZManagerQuickLookThumbnail.appex" \
+  "${ZMANAGER_MACOS_DISTRIBUTION:-direct}" <<'PY'
 import plistlib, sys
-sources = sys.argv[1:3]
-directory = sys.argv[3]
-app_group = sys.argv[4]
-for name, source_path in zip(("main.plist", "finder.plist"), sources):
+
+main_source, finder_source, quicklook_source = sys.argv[1:4]
+directory, app_group, team_id = sys.argv[4:7]
+bundles = sys.argv[7:11]
+distribution = sys.argv[11]
+entries = (
+    ("main.plist", main_source, bundles[0], True),
+    ("finder.plist", finder_source, bundles[1], True),
+    ("quicklook-preview.plist", quicklook_source, bundles[2], False),
+    ("quicklook-thumbnail.plist", quicklook_source, bundles[3], False),
+)
+for name, source_path, bundle, include_group in entries:
     with open(source_path, "rb") as source:
         entitlements = plistlib.load(source)
-    entitlements["com.apple.security.application-groups"] = [app_group]
+    if include_group:
+        entitlements["com.apple.security.application-groups"] = [app_group]
+    if distribution == "app-store":
+        with open(f"{bundle}/Contents/Info.plist", "rb") as source:
+            identifier = plistlib.load(source)["CFBundleIdentifier"]
+        entitlements["com.apple.application-identifier"] = f"{team_id}.{identifier}"
+        entitlements["com.apple.developer.team-identifier"] = team_id
     with open(f"{directory}/{name}", "wb") as destination:
         plistlib.dump(entitlements, destination)
 PY
@@ -143,8 +163,11 @@ while IFS= read -r -d '' extension; do
     ZManagerFinderExtension.appex)
       entitlements="$finder_entitlements"
       ;;
-    ZManagerQuickLookPreview.appex|ZManagerQuickLookThumbnail.appex)
-      entitlements="$repo_root/packaging/macos/QuickLook/ZManagerQuickLook.entitlements"
+    ZManagerQuickLookPreview.appex)
+      entitlements="$signing_work/quicklook-preview.plist"
+      ;;
+    ZManagerQuickLookThumbnail.appex)
+      entitlements="$signing_work/quicklook-thumbnail.plist"
       ;;
     *)
       echo "Unknown macOS extension bundle: $extension" >&2

@@ -104,6 +104,11 @@ def main() -> None:
         if entitlements.get("com.apple.security.app-sandbox") is not True:
             fail(f"App Sandbox is missing from {relative}")
         identifier = read_plist(bundle / "Contents" / "Info.plist").get("CFBundleIdentifier")
+        expected_application_id = f"{team_id}.{identifier}"
+        if entitlements.get("com.apple.application-identifier") != expected_application_id:
+            fail(f"Code signature application identifier does not match {identifier}")
+        if entitlements.get("com.apple.developer.team-identifier") != team_id:
+            fail(f"Code signature team entitlement does not match {identifier}")
         details = subprocess.run(
             ["/usr/bin/codesign", "-d", "--verbose=4", str(bundle)],
             capture_output=True,
