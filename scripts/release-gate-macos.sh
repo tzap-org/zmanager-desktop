@@ -164,6 +164,8 @@ for index in "${!bundle_paths[@]}"; do
   if [[ $relative == "Contents/PlugIns/ZManagerFinderExtension.appex" ]]; then
     app_data_usage=$(/usr/libexec/PlistBuddy -c 'Print :NSAppDataUsageDescription' "$nested/Contents/Info.plist" 2>/dev/null || true)
     [[ -n $app_data_usage ]] && pass || fail "Finder extension NSAppDataUsageDescription is missing"
+    ui_element=$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$nested/Contents/Info.plist" 2>/dev/null || true)
+    [[ $ui_element == true ]] && pass || fail "Finder extension LSUIElement must be true"
   fi
 done
 

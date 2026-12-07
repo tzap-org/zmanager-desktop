@@ -55,6 +55,15 @@ resign_app "$case_app"
 expect_failure "missing Finder app-data usage description" "Finder extension NSAppDataUsageDescription" \
   "$case_app" --expected-arch "$architecture"
 
+case_app=$(copy_case finder-lsui-element)
+/usr/libexec/PlistBuddy -c 'Delete :LSUIElement' \
+  "$case_app/Contents/PlugIns/ZManagerFinderExtension.appex/Contents/Info.plist" 2>/dev/null || true
+codesign --force --sign - \
+  "$case_app/Contents/PlugIns/ZManagerFinderExtension.appex" >/dev/null
+resign_app "$case_app"
+expect_failure "missing Finder LSUIElement" "Finder extension LSUIElement must be true" \
+  "$case_app" --expected-arch "$architecture"
+
 case_app=$(copy_case unsigned)
 codesign --remove-signature "$case_app/Contents/PlugIns/ZManagerFinderExtension.appex/Contents/MacOS/ZManagerFinderExtension"
 expect_failure "unsigned nested executable" "unsigned" "$case_app" --expected-arch "$architecture"

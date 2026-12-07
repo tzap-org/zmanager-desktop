@@ -35,6 +35,10 @@ assert_bundle_id() {
 }
 
 assert_bundle_id "$app/Contents/PlugIns/ZManagerFinderExtension.appex" org.tzap-org.zmanager.finder-extension
+[[ $(plist_value "$app/Contents/PlugIns/ZManagerFinderExtension.appex" LSUIElement) == true ]] || {
+  echo "Finder extension LSUIElement must be true" >&2
+  exit 1
+}
 assert_bundle_id "$app/Contents/PlugIns/ZManagerQuickLookPreview.appex" org.tzap-org.zmanager.quicklook-preview
 assert_bundle_id "$app/Contents/PlugIns/ZManagerQuickLookThumbnail.appex" org.tzap-org.zmanager.quicklook-thumbnail
 assert_bundle_id "$app/Contents/Library/Spotlight/ZManagerSpotlight.mdimporter" org.tzap-org.zmanager.spotlight-importer
