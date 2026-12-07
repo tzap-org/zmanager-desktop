@@ -54,6 +54,8 @@ jobs:
       ZMANAGER_BUILD_NUMBER: ${{ github.run_number }}
       ZMANAGER_MACOS_DISTRIBUTION: app-store
       ZMANAGER_APP_STORE_VERSION: ${{ inputs.app_version }}
+      ZMANAGER_APP_STORE_APPLE_ID: "6843646075"
+      ZMANAGER_APP_STORE_BUNDLE_ID: org.tzap-org.zmanager
       ZMANAGER_TZAP_BUILD_ENV: prod
     steps:
       - name: Validate App Store version
@@ -201,6 +203,11 @@ jobs:
           package=$(find "$RUNNER_TEMP/zmanager-app-store" -maxdepth 1 -type f -name '*.pkg' -print -quit)
           [[ -n $package && -s $package ]] || { echo "Signed App Store package was not found." >&2; exit 1; }
           xcrun altool --upload-package "$package" \
+            --type macos \
+            --apple-id "$ZMANAGER_APP_STORE_APPLE_ID" \
+            --bundle-id "$ZMANAGER_APP_STORE_BUNDLE_ID" \
+            --bundle-version "$ZMANAGER_BUILD_NUMBER" \
+            --bundle-short-version-string "$ZMANAGER_APP_STORE_VERSION" \
             --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
             --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
 
