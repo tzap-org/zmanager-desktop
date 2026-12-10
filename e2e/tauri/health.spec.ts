@@ -35,6 +35,19 @@ describe("ZManager packaged application", () => {
     assert.equal(await compressMode.getAttribute("aria-selected"), "true");
   });
 
+  it("opens archive repair from the toolbar without a readable archive", async () => {
+    await $("#mode-extract").click();
+    const repair = await $('[data-shell-chrome="toolbar"] [data-command-id="repairArchive"]');
+    await repair.waitForDisplayed();
+    await repair.click();
+    const dialog = await $('[role="dialog"][aria-labelledby="archive-recovery-title"]');
+    await dialog.waitForDisplayed();
+    assert.match(await dialog.getText(), /choose a TZAP|choose any surviving volume/i);
+    await browser.keys("Escape");
+    await dialog.waitForDisplayed({ reverse: true });
+    await $("#mode-compress").click();
+  });
+
   it("keeps Preferences validation inline and restores menu focus after Escape", async () => {
     // Where the native application menu drives the menus, the in-window menu bar
     // is `display: none` and can never hold focus, so Escape returns focus to

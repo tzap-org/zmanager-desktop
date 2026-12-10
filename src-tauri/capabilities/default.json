@@ -63,6 +63,8 @@
     "allow-preview-entry",
     "allow-cleanup-preview-roots",
     "allow-test-archive",
+    "allow-start-tzap-recovery",
+    "allow-inspect-tzap-recovery",
     "allow-detect-archive-format",
     "allow-get-job-snapshot",
     "allow-subscribe-job-catalog",

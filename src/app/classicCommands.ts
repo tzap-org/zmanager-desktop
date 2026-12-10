@@ -152,6 +152,7 @@ export function selectCommandState(context: CommandContext): CommandStateMap {
   };
 
   enable(["open", "add", "options", "helpContents", "about", "standardToolbar", "showButtonText", "exit"]);
+  enable(["repairArchive"]);
   enable(["closeArchive", "extract", "test", "properties", "info", "refresh"], canOperateArchive, archiveReason);
   enable(["copyTo", "flatView"], canUseArchive, archiveReason);
   enable(["copy"], hasSelection && canListEntries, hasSelection ? archiveReason : NO_SELECTION_MESSAGE);

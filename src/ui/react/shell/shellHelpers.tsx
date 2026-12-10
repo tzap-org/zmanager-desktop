@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Settings,
   Trash2,
+  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -111,6 +112,8 @@ export function commandIcon(commandId: CommandId): LucideIcon {
       return Download;
     case "test":
       return Check;
+    case "repairArchive":
+      return Wrench;
     case "view":
       return Eye;
     case "copy":

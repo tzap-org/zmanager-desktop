@@ -65,6 +65,7 @@ export type CommandRouterEffects = {
   openInside: () => void | Promise<void>;
   openOutside: () => void | Promise<void>;
   extract: (mode: RoutedExtractMode, destination: RoutedExtractDestination, password?: string) => void | Promise<void>;
+  repairArchive: () => void | Promise<void>;
   test: () => void | Promise<void>;
   view: () => void | Promise<void>;
   copySelectedPaths: () => void | Promise<void>;
@@ -94,6 +95,10 @@ export type CommandRouter = {
 export function selectKeyboardCommand(input: KeyboardCommandInput): RoutedCommand | null {
   const key = input.key;
   const lowerKey = key.toLowerCase();
+
+  if (input.altKey && !input.ctrlKey && (lowerKey === "r" || lowerKey === "®")) {
+    return { commandId: "repairArchive" };
+  }
 
   if (input.ctrlKey && lowerKey === "o") {
     return { commandId: "open" };
@@ -271,6 +276,9 @@ export function createCommandRouter(options: CommandRouterOptions): CommandRoute
           return executed(commandId);
         case "extract":
           void effects.extract(payload.extractMode ?? "archive", payload.extractDestination ?? "dialog", payload.extractPassword);
+          return executed(commandId);
+        case "repairArchive":
+          void effects.repairArchive();
           return executed(commandId);
         case "test":
           void effects.test();

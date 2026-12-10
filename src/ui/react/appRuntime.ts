@@ -1,3 +1,4 @@
+import type { ArchiveRecoveryIntent } from "../../app/controllers/archiveRecoveryController";
 import {
   COMMAND_DEFINITIONS,
   selectCommandState,
@@ -292,6 +293,7 @@ export type ZManagerCreateIntent =
 ;
 
 export type ZManagerDialogIntent =
+  | ArchiveRecoveryIntent
   | Readonly<{ type: "extract"; mode: ExtractMode }>
   | Readonly<{ type: "extractHere"; mode: ExtractMode }>
   | Readonly<{
@@ -643,6 +645,8 @@ function cloneDialogSnapshot(
   switch (dialog.kind) {
     case "none":
       return { kind: "none" };
+    case "archiveRecovery":
+      return { ...dialog };
     case "extract":
       return {
         ...dialog,

@@ -248,9 +248,9 @@ fn try_create_job_locked(state: &mut RegistryState, kind: JobKindDto) -> Result<
         status: JobStatusDto::Queued,
         created_at: created_at.clone(),
         updated_at: created_at.clone(),
-        can_pause: true,
+        can_pause: kind.supports_run_controls(),
         can_resume: false,
-        can_cancel: true,
+        can_cancel: kind.supports_run_controls(),
         can_dismiss: false,
         progress_facts: progress.clone(),
         latest_failure: None,
@@ -607,7 +607,7 @@ impl JobRegistry {
     pub fn request_cancel(&self, job_id: &str) -> Option<CancelJobResponseDto> {
         self.with_lock(|state| {
             let record = state.jobs.get_mut(job_id)?;
-            if record.status.is_terminal() {
+            if record.status.is_terminal() || !record.kind.supports_run_controls() {
                 return Some(CancelJobResponseDto { job_id: job_id.to_string(), status: record.status, revision: record.revision.to_string() });
             }
             if record.publication_closed {
@@ -659,7 +659,7 @@ impl JobRegistry {
     pub fn request_pause(&self, job_id: &str) -> Option<JobControlResponseDto> {
         self.with_lock(|state| {
             let record = state.jobs.get_mut(job_id)?;
-            if record.status.is_terminal() || record.publication_closed {
+            if record.status.is_terminal() || record.publication_closed || !record.kind.supports_run_controls() {
                 return Some(JobControlResponseDto { job_id: job_id.to_string(), status: record.status, revision: record.revision.to_string() });
             }
 
@@ -1394,7 +1394,10 @@ fn allocate_terminal_sequence() -> Result<u64, &'static str> {
 
 fn snapshot_dto(record: &JobRecord) -> DesktopJobSnapshotDto {
     let (can_pause, can_resume, can_cancel, can_dismiss) = match record.status {
-        JobStatusDto::Queued | JobStatusDto::Running => (true, false, true, false),
+        JobStatusDto::Queued | JobStatusDto::Running => {
+            let supported = record.kind.supports_run_controls();
+            (supported, false, supported, false)
+        }
         JobStatusDto::Paused => (false, true, true, false),
         JobStatusDto::Cancelling => (false, false, false, false),
         JobStatusDto::Completed | JobStatusDto::Failed | JobStatusDto::Cancelled => (false, false, false, true),

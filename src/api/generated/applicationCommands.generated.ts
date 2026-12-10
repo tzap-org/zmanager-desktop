@@ -61,6 +61,7 @@ export const COMMAND_IDS = [
   "about",
   "add",
   "extract",
+  "repairArchive",
   "test",
   "copy",
   "move",
@@ -427,6 +428,13 @@ export const COMMAND_DEFINITIONS: Record<string, any> = {
     "shortcut": "F5",
     "tooltip": "Extract (F5)"
   },
+  "repairArchive": {
+    "id": "repairArchive",
+    "label": "Repair archive…",
+    "labelKey": "command.repairArchive",
+    "shortcut": "Alt+R",
+    "macOSAccelerator": "Alt+R"
+  },
   "test": {
     "id": "test",
     "label": "Test",
@@ -564,6 +572,10 @@ export const CLASSIC_MENU_GROUPS: any[] = [
     "items": [
       {
         "kind": "command",
+        "id": "repairArchive"
+      },
+      {
+        "kind": "command",
         "id": "options"
       },
       {
@@ -601,7 +613,8 @@ export const CLASSIC_TOOLBAR_GROUPS: any[] = [
       "open",
       "closeArchive",
       "extract",
-      "test"
+      "test",
+      "repairArchive"
     ]
   },
   {
@@ -639,6 +652,7 @@ export const CLASSIC_TOOLBAR_ORDER: string[] = [
   "closeArchive",
   "extract",
   "test",
+  "repairArchive",
   "view",
   "copy",
   "info",

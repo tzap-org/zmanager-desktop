@@ -2847,7 +2847,7 @@ pub fn unsubscribe_job(request: SubscriptionRequest, window: WebviewWindow, regi
     registry.unsubscribe(window.label(), request.subscription_id.trim()).map_err(subscription_error)
 }
 
-fn subscription_error(code: &'static str) -> CommandErrorDto {
+pub(crate) fn subscription_error(code: &'static str) -> CommandErrorDto {
     CommandErrorDto::invalid_request(code)
 }
 
@@ -3295,7 +3295,7 @@ fn validate_source_paths_exist(sources: &[PathBuf]) -> Result<(), CommandErrorDt
     Ok(())
 }
 
-fn ensure_non_empty_path(value: String, field: &str) -> Result<String, CommandErrorDto> {
+pub(crate) fn ensure_non_empty_path(value: String, field: &str) -> Result<String, CommandErrorDto> {
     if value.is_empty() {
         return Err(CommandErrorDto::invalid_request(format!("{field} cannot be empty")));
     }

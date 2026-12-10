@@ -1,11 +1,86 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createDisposableTask } from "../../../app/workspaces/disposableTask";
 import { DisposableTaskView } from "./DisposableTaskApp";
 
+afterEach(cleanup);
+
 describe("disposable task view", () => {
+  it.each(["Retry", "Recover files"])("masks and clears the password submitted to %s", (submitLabel) => {
+    const initial = createDisposableTask({
+      jobId: "recovery",
+      kind: "tzapRepair",
+      status: "queued",
+      createdAt: "2026-07-11T00:00:00Z",
+    });
+    const onSubmit = vi.fn();
+    const noop = () => {};
+    render(createElement(DisposableTaskView, {
+      state: { ...initial, phase: "failed", job: { ...initial.job, status: "failed" } },
+      nowMs: Date.parse("2026-07-11T00:00:01Z"),
+      onCancel: noop,
+      onClose: noop,
+      onContinueInBackground: noop,
+      onKeepOpen: noop,
+      onMinimize: noop,
+      onPause: noop,
+      onRetry: noop,
+      onResume: noop,
+      onRunOutputAction: noop,
+      passwordPrompt: { submitLabel, onSubmit, onCancel: noop },
+    }));
+    const input = screen.getByLabelText("Archive password");
+    expect(input).toHaveAttribute("type", "password");
+    fireEvent.change(input, { target: { value: "fixture password" } });
+    fireEvent.click(screen.getByRole("button", { name: submitLabel }));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("fixture password");
+    expect(input).toHaveValue("");
+  });
+
+  it.each([true, false])("shows password retry and respects salvage eligibility (%s)", (canSalvage) => {
+    const initial = createDisposableTask({
+      jobId: "header-auth-failure",
+      kind: "tzapRepair",
+      status: "queued",
+      createdAt: "2026-07-11T00:00:00Z",
+    });
+    const html = renderToStaticMarkup(createElement(DisposableTaskView, {
+      state: {
+        ...initial,
+        phase: "failed",
+        job: {
+          ...initial.job,
+          status: "failed",
+          latestFailure: { eventType: "failed", code: "invalid_password", message: "Password could not be verified" },
+          retryDescriptor: {
+            retryKind: "tzapRecoveryPassword",
+            actionId: "retry-with-password",
+            archivePath: "/archive.vol000.tzap",
+            outputPath: null,
+            destinationPath: null,
+            canSalvage,
+          },
+        },
+      },
+      nowMs: Date.parse("2026-07-11T00:00:01Z"),
+      onCancel() {},
+      onClose() {},
+      onContinueInBackground() {},
+      onKeepOpen() {},
+      onMinimize() {},
+      onPause() {},
+      onRetry() {},
+      onSalvage() {},
+      onResume() {},
+      onRunOutputAction() {},
+    }));
+    expect(html).toContain("Retry with password");
+    expect(html.includes("Recover readable files…")).toBe(canSalvage);
+  });
+
   it("labels a successful partial operation and reports skipped entries", () => {
     const initial = createDisposableTask({
       jobId: "partial-job",

@@ -54,6 +54,7 @@ export type ZManagerAboutDiagnosticsGroup = Readonly<{
 
 export type ZManagerDialogSnapshot =
   | Readonly<{ kind: "none" }>
+  | Readonly<{ kind: "archiveRecovery"; archivePath: string; destination: string; outputPath?: string; inspection?: import("../../api/types").TzapRecoveryInspection; submitting?: boolean; error?: string }>
   | Readonly<{
       kind: "extract";
       mode: ExtractMode;

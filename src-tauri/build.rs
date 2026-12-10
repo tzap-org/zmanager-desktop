@@ -62,6 +62,8 @@ fn main() {
         "start_native_file_drag",
         "cleanup_preview_roots",
         "test_archive",
+        "start_tzap_recovery",
+        "inspect_tzap_recovery",
         "detect_archive_format",
         "subscribe_job",
         "get_job_snapshot",

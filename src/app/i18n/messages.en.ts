@@ -150,6 +150,7 @@ export const enMessages = {
   "command.about": "About ZManager...",
   "command.add": "Add",
   "command.extract": "Extract",
+  "command.repairArchive": "Repair archive…",
   "command.test": "Test",
   "command.copy": "Copy",
   "command.info": "Info",

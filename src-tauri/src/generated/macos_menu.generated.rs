@@ -33,17 +33,21 @@ pub fn build_macos_menu(app: &tauri::AppHandle<tauri::Wry>) -> tauri::Result<tau
         .separator()
         .item(&menu_command(app, "selectAll", "Select All", Some("CmdOrCtrl+A"))?)
         .build()?;
-    let menu_3 = SubmenuBuilder::new(app, "Window")
+    let menu_3 = SubmenuBuilder::new(app, "Tools")
+        .item(&menu_command(app, "repairArchive", "Repair archive…", Some("Alt+R"))?)
+        .separator()
+        .build()?;
+    let menu_4 = SubmenuBuilder::new(app, "Window")
         .minimize()
         .maximize()
         .fullscreen()
         .separator()
         .close_window()
         .build()?;
-    let menu_4 = SubmenuBuilder::new(app, "Help")
+    let menu_5 = SubmenuBuilder::new(app, "Help")
         .item(&menu_command(app, "helpContents", "Contents...", Some("F1"))?)
         .build()?;
     tauri::menu::MenuBuilder::new(app)
-        .items(&[&menu_0, &menu_1, &menu_2, &menu_3, &menu_4])
+        .items(&[&menu_0, &menu_1, &menu_2, &menu_3, &menu_4, &menu_5])
         .build()
 }

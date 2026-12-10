@@ -9,9 +9,10 @@ import {
   runStartExtract,
   runStartNativeFileDrag,
   runTestArchive,
+  startTzapRecovery,
 } from "../api/commands";
 import type { JobEventDto, JobKind, JobStatus, NativeFileDragRequest, StartJobResponseDto } from "../api/types";
-import { createDisposableTaskRecoveryController } from "../app/controllers/disposableTaskRecoveryController";
+import { createDisposableTaskRecoveryController, salvageSourceForRetry } from "../app/controllers/disposableTaskRecoveryController";
 import {
   createDisposableTask,
   isLiveDisposableTask,
@@ -28,10 +29,10 @@ import {
   requestDisposableTaskOutputAction,
 } from "../desktop/disposableTaskWindow";
 import { openDisposableTaskDetailsWindow } from "../desktop/disposableTaskDetailsWindow";
+import { openNativeDialog } from "../desktop/runtime";
 import { createTauriJobFeed } from "../desktop/jobFeed";
 import { persistDiagnosticEvent } from "../desktop/diagnostics";
 import { DisposableTaskView } from "../ui/react/tasks/DisposableTaskApp";
-import { createBrowserPasswordPromptAdapter } from "./passwordPromptAdapter";
 import { isLocalDevHost } from "./runtimeDevTools";
 
 const AUTO_CLOSE_SUCCESS_MS = 850;
@@ -56,17 +57,15 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [retrying, setRetrying] = useState(false);
+  const [passwordAction, setPasswordAction] = useState<
+    { kind: "retry" } | { kind: "salvage"; destination: string; survivingVolume?: string } | null
+  >(null);
   const [replacementAccepted, setReplacementAccepted] = useState(false);
   const [surfaceError, setSurfaceError] = useState("");
   const recovery = useMemo(() => createDisposableTaskRecoveryController({
-    promptForPassword: (commandCode) => createBrowserPasswordPromptAdapter()
-      .promptForPassword(
-        commandCode === "password_required"
-          ? "Enter the archive password to retry."
-          : "The password was not accepted. Enter another password.",
-      ),
     startExtract: runStartExtract,
     startTest: runTestArchive,
+    startTzapRecovery,
     startNativeDrag: async (request: NativeFileDragRequest) => {
       const accepted = await runAcceptNativeFileDrag(request);
       await requestDisposableTaskJobHandoff(accepted.acceptedJob.job);
@@ -149,7 +148,8 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
 
   useEffect(() => {
     const summary = state.job.terminalSummary;
-    const cleanSuccess = state.phase === "succeeded"
+    const recoveryJob = state.job.kind === "tzapRepair" || state.job.kind === "tzapSalvage";
+    const cleanSuccess = !recoveryJob && state.phase === "succeeded"
       && summary !== null
       && summary !== undefined
       && !summary.partial
@@ -157,7 +157,7 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
     if (!cleanSuccess && state.phase !== "cancelled") return;
     const timer = window.setTimeout(() => dispatch({ type: "autoCloseElapsed" }), AUTO_CLOSE_SUCCESS_MS);
     return () => window.clearTimeout(timer);
-  }, [state.phase, state.job.terminalSummary]);
+  }, [state.phase, state.job.kind, state.job.terminalSummary]);
 
   useEffect(() => {
     if (state.phase === "closing") {
@@ -189,16 +189,49 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
     }
   };
 
-  const retry = async () => {
-    if (retrying || replacementAccepted) return;
+  const submitPassword = async (password: string) => {
+    if (!passwordAction || retrying || replacementAccepted || !password) return;
     setRetrying(true);
     setSurfaceError("");
-    const result = await recovery.retryWithPassword(state.job);
-    setRetrying(false);
-    if (result === "started") {
-      dispatch({ type: "continueInBackground" });
-    } else if (result === "acceptedWithoutPresentation") {
-      setReplacementAccepted(true);
+    try {
+      const result = passwordAction.kind === "retry"
+        ? await recovery.retryWithPassword(state.job, password)
+        : await recovery.salvageWithPassword(state.job, passwordAction.destination, password, passwordAction.survivingVolume);
+      if (result === "started") {
+        setPasswordAction(null);
+        dispatch({ type: "continueInBackground" });
+      } else if (result === "acceptedWithoutPresentation") {
+        setPasswordAction(null);
+        setReplacementAccepted(true);
+      }
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const chooseSalvageInput = async () => {
+    if (!salvageSourceForRetry(state.job.retryDescriptor) || retrying || replacementAccepted || passwordAction) return;
+    setRetrying(true);
+    setSurfaceError("");
+    try {
+      const descriptor = state.job.retryDescriptor;
+      if (descriptor?.retryKind === "tzapSalvageVolume") {
+        const survivingVolume = await openNativeDialog(
+          { title: "Choose a surviving TZAP volume", filters: [{ name: "TZAP", extensions: ["tzap"] }] },
+          setSurfaceError,
+          { failed: "Could not choose a surviving volume.", unavailableInBrowser: "Archive selection requires the desktop app." },
+        );
+        if (typeof survivingVolume === "string") setPasswordAction({ kind: "salvage", destination: descriptor.destinationPath, survivingVolume });
+        return;
+      }
+      const destination = await openNativeDialog(
+        { title: "Destination for recovered files", directory: true, canCreateDirectories: true },
+        setSurfaceError,
+        { failed: "Could not choose a recovery folder.", unavailableInBrowser: "Folder selection requires the desktop app." },
+      );
+      if (typeof destination === "string") setPasswordAction({ kind: "salvage", destination });
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -211,7 +244,13 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
     onKeepOpen={() => dispatch({ type: "keepOpen" })}
     onMinimize={() => { void minimizeDisposableTaskWindow(); }}
     onPause={() => { void pauseJob({ jobId: state.job.jobId }).catch(() => dispatch({ type: "controlRejected" })); }}
-    onRetry={() => { void retry(); }}
+    onRetry={() => setPasswordAction({ kind: "retry" })}
+    onSalvage={() => { void chooseSalvageInput(); }}
+    passwordPrompt={passwordAction ? {
+      submitLabel: passwordAction.kind === "salvage" ? "Recover files" : "Retry",
+      onSubmit: (password) => { void submitPassword(password); },
+      onCancel: () => setPasswordAction(null),
+    } : undefined}
     onResume={() => { void resumeJob({ jobId: state.job.jobId }).catch(() => dispatch({ type: "controlRejected" })); }}
     onRunOutputAction={(action, path) => {
       void requestDisposableTaskOutputAction({

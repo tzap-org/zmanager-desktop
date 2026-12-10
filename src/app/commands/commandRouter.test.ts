@@ -39,6 +39,7 @@ function recordingEffects(log: string[]): CommandRouterEffects {
     openOutside: () => record("openOutside"),
     extract: (mode, destination) => record(`extract:${mode}:${destination}`),
     test: () => record("test"),
+    repairArchive: () => record("repairArchive"),
     view: () => record("view"),
     copySelectedPaths: () => record("copySelectedPaths"),
     info: (target) => record(`info:${target}`),
@@ -175,6 +176,8 @@ describe("keyboard command selector", () => {
     expect(selectKeyboardCommand({ key: "o", ctrlKey: true })).toEqual({ commandId: "open" });
     expect(selectKeyboardCommand({ key: "N", ctrlKey: true })).toEqual({ commandId: "add" });
     expect(selectKeyboardCommand({ key: "a", ctrlKey: true })).toEqual({ commandId: "selectAll" });
+    expect(selectKeyboardCommand({ key: "r", altKey: true })).toEqual({ commandId: "repairArchive" });
+    expect(selectKeyboardCommand({ key: "®", altKey: true })).toEqual({ commandId: "repairArchive" });
     expect(selectKeyboardCommand({ key: "r", ctrlKey: true })).toEqual({ commandId: "refresh" });
     expect(selectKeyboardCommand({ key: "Backspace" })).toEqual({ commandId: "upOneLevel" });
     expect(selectKeyboardCommand({ key: "ArrowUp", altKey: true })).toEqual({ commandId: "upOneLevel" });

@@ -121,7 +121,9 @@ function ExtractToolbarGroups({
             actions.handleArchiveIntent({ type: "openExtractDialog", mode: "selection" });
           }}
         />
-        <ToolbarButton commandId="test" />
+        {groups[0]?.items
+          .filter((commandId) => commandId !== "open" && commandId !== "closeArchive" && commandId !== "extract")
+          .map((commandId) => <ToolbarButton key={commandId} commandId={commandId} />)}
       </div>
       {groups.slice(1).map((group) => (
         <ToolbarGroup group={group} key={group.id} showSeparator />

@@ -62,6 +62,7 @@
     {"id": "about", "label": "About ZManager...", "labelKey": "command.about"},
     {"id": "add", "label": "Add", "labelKey": "command.add", "shortcut": "Ctrl+N", "macOSAccelerator": "CmdOrCtrl+N", "tooltip": "Add (Ctrl+N)"},
     {"id": "extract", "label": "Extract", "labelKey": "command.extract", "shortcut": "F5", "tooltip": "Extract (F5)"},
+    {"id": "repairArchive", "label": "Repair archive…", "labelKey": "command.repairArchive", "shortcut": "Alt+R", "macOSAccelerator": "Alt+R"},
     {"id": "test", "label": "Test", "labelKey": "command.test", "tooltip": "Test archive"},
     {"id": "copy", "label": "Copy", "labelKey": "command.copy", "shortcut": "F5", "tooltip": "Copy (F5)"},
     {"id": "move", "label": "Move", "shortcut": "F6", "unsupported": true, "mutation": true},
@@ -160,11 +161,11 @@
     },
     {
       "label": "Tools",
-      "platforms": ["windows", "linux"],
       "items": [
-        {"kind": "command", "id": "options"},
+        {"kind": "command", "id": "repairArchive"},
+        {"kind": "command", "id": "options", "platforms": ["windows", "linux"]},
         {"kind": "separator"},
-        {"kind": "command", "id": "deleteTempFiles"}
+        {"kind": "command", "id": "deleteTempFiles", "platforms": ["windows", "linux"]}
       ]
     },
     {
@@ -188,7 +189,7 @@
   ],
   "toolbarGroups": [
     {"id": "compress", "label": "Compress", "items": ["add"]},
-    {"id": "extract", "label": "Extract", "items": ["open", "closeArchive", "extract", "test"]},
+    {"id": "extract", "label": "Extract", "items": ["open", "closeArchive", "extract", "test", "repairArchive"]},
     {"id": "table", "label": "Table actions", "items": ["view", "copy", "info", "refresh", "selectAll", "flatView"]},
     {"id": "settings", "label": "Settings", "items": ["options", "deleteTempFiles"]},
     {"id": "help", "label": "Help", "items": ["helpContents", "about"]}

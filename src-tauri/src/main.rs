@@ -3,6 +3,7 @@
 mod account;
 mod archive_file_types;
 mod archive_index;
+mod archive_recovery;
 mod archive_selection;
 mod commands;
 mod constants;
@@ -289,6 +290,8 @@ fn main() {
             commands::start_native_file_drag,
             commands::cleanup_preview_roots,
             commands::test_archive,
+            archive_recovery::start_tzap_recovery,
+            archive_recovery::inspect_tzap_recovery,
             commands::detect_archive_format,
             commands::subscribe_job,
             commands::get_job_snapshot,

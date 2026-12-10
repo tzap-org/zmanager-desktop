@@ -9,7 +9,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import {
   deriveRetainedJobProgress,
@@ -20,8 +20,10 @@ import {
   type DisposableTaskJobSnapshot,
   type DisposableTaskState,
 } from "../../../app/workspaces/disposableTask";
+import { salvageSourceForRetry } from "../../../app/controllers/disposableTaskRecoveryController";
 import { formatBytes } from "../../../app/formatting";
 import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import { HelpTooltip } from "../../components/ui/tooltip";
 
 export function DisposableTaskView({
@@ -34,6 +36,8 @@ export function DisposableTaskView({
   onMinimize,
   onPause,
   onRetry,
+  onSalvage,
+  passwordPrompt,
   onResume,
   onRunOutputAction,
   onShowDetails,
@@ -50,6 +54,8 @@ export function DisposableTaskView({
   onMinimize(): void;
   onPause(): void;
   onRetry(): void;
+  onSalvage?(): void;
+  passwordPrompt?: RecoveryPasswordPromptProps;
   onResume(): void;
   onRunOutputAction(
     action: DisposableTaskJobSnapshot["availableActions"][number],
@@ -65,7 +71,9 @@ export function DisposableTaskView({
     [nowMs, state.job],
   );
   const create = isCreateKind(state.job.kind);
-  const title = state.job.kind === "testArchive"
+  const repair = state.job.kind === "tzapRepair";
+  const salvage = state.job.kind === "tzapSalvage";
+  const title = repair ? "Repair archive" : salvage ? "Recover readable files" : state.job.kind === "testArchive"
     ? "Testing with ZManager"
     : create
       ? "Compressing with ZManager"
@@ -213,6 +221,16 @@ export function DisposableTaskView({
           </div>
         </div>
 
+        {(repair || salvage) && terminalSummary && (
+          <div role="status" className="grid gap-1 text-sm">
+            <strong>{repair
+              ? terminalSummary.writtenEntries === 0 ? "The archive is already healthy." : "Repaired archive verified."
+              : `Recovered ${terminalSummary.writtenEntries} entries. Skipped ${terminalSummary.skippedEntries ?? 0}.`}</strong>
+            {repair && state.job.outputArtifacts[0] && (
+              <span className="break-all">{state.job.outputArtifacts[0].path}</span>
+            )}
+          </div>
+        )}
         {state.phase === "failed" ? (
           <div
             className="grid gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.07] p-3 text-sm text-red-800 dark:text-red-200"
@@ -220,6 +238,11 @@ export function DisposableTaskView({
           >
             <strong className="block">Task failed</strong>
             <span>{failureMessage}</span>
+            {salvageSourceForRetry(state.job.retryDescriptor) && !passwordPrompt && (
+              <Button type="button" variant="dialog" className="justify-self-start" onClick={onSalvage} disabled={retrying || retryDisabled}>
+                {state.job.retryDescriptor?.retryKind === "tzapSalvageVolume" ? "Choose a surviving volume…" : "Recover readable files…"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -231,14 +254,14 @@ export function DisposableTaskView({
             </Button>
           </div>
         ) : null}
+        {passwordPrompt && <RecoveryPasswordPrompt {...passwordPrompt} busy={retrying} />}
         {state.closePromptOpen ? (
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] p-4">
             <h2 className="text-sm font-semibold">
               This task is still running
             </h2>
             <p className="mt-1 text-xs opacity-70">
-              Keep it running in the background, cancel it, or return to
-              progress.
+              Keep it running in the background or return to view progress.
             </p>
             <div className="mt-3 flex flex-wrap justify-end gap-2">
               <Button
@@ -249,14 +272,11 @@ export function DisposableTaskView({
               >
                 Run in background
               </Button>
-              <Button
-                type="button"
-                variant="dialog"
-                size="unset"
-                onClick={onCancel}
-              >
-                Cancel task
-              </Button>
+              {state.job.canCancel && (
+                <Button type="button" variant="dialog" size="unset" onClick={onCancel}>
+                  Cancel task
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="dialogPrimary"
@@ -280,7 +300,7 @@ export function DisposableTaskView({
           >
             Minimize
           </Button>
-          {outputActions.map((action) => (
+          {(repair ? outputActions.slice(0, 1) : outputActions).map((action) => (
             <Button
               key={action.actionId}
               type="button"
@@ -327,7 +347,7 @@ export function DisposableTaskView({
           ) : null}
           {state.phase === "failed" ? (
             <>
-              {canRetry ? (
+              {canRetry && !passwordPrompt ? (
                 <Button
                   type="button"
                   variant="dialogPrimary"
@@ -406,6 +426,34 @@ function TaskState({ state }: Readonly<{ state: DisposableTaskState }>) {
       <LoaderCircle className="size-4 animate-spin" />
       {statusText(state)}
     </span>
+  );
+}
+
+type RecoveryPasswordPromptProps = Readonly<{
+  submitLabel: string;
+  onSubmit(password: string): void;
+  onCancel(): void;
+}>;
+
+function RecoveryPasswordPrompt({ submitLabel, onSubmit, onCancel, busy }: RecoveryPasswordPromptProps & { busy: boolean }) {
+  const [password, setPassword] = useState("");
+
+  return (
+    <form className="grid gap-2 rounded-xl border border-black/10 p-3 dark:border-white/10" onSubmit={(event) => {
+      event.preventDefault();
+      if (busy || !password) return;
+      onSubmit(password);
+      setPassword("");
+    }}>
+      <label className="grid gap-1 text-sm font-medium">
+        Archive password
+        <Input type="password" autoComplete="off" autoFocus value={password} disabled={busy} onChange={(event) => setPassword(event.currentTarget.value)} />
+      </label>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="dialog" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="dialogPrimary" disabled={busy || !password}>{submitLabel}</Button>
+      </div>
+    </form>
   );
 }
 

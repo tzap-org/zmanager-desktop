@@ -352,6 +352,14 @@ export async function cleanupPreviewRoots(): Promise<void> {
   return invoke<void>("cleanup_preview_roots");
 }
 
+export function inspectTzapRecovery(archivePath: string): Promise<import("./types").TzapRecoveryInspection> {
+  return invoke("inspect_tzap_recovery", { archivePath });
+}
+
+export function startTzapRecovery(request: import("./types").TzapRecoveryRequest): Promise<StartJobResponseDto> {
+  return invoke("start_tzap_recovery", { request });
+}
+
 export async function runTestArchive(request: TestArchiveRequest): Promise<StartJobResponseDto> {
   return invoke<StartJobResponseDto>("test_archive", {
     request,

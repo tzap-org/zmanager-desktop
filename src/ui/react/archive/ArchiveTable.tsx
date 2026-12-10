@@ -19,6 +19,7 @@ import {
   type ArchiveTableColumnId,
   type ArchiveTableRow,
 } from "../../../app/archiveTable";
+import { Button } from "../../components/ui/button";
 import { useZManagerActions, useZManagerSnapshot } from "../AppProviders";
 import type {
   ZManagerReactActions,
@@ -113,6 +114,11 @@ export function ArchiveTable() {
           {i18n.t("common.refresh")}
         </button>
       </div>
+      {archive.browseState === "error" && /\.tzap$/i.test(archive.currentArchivePath) && (
+        <Button type="button" variant="dialog" className="mx-3 mt-2 self-start" onClick={() => actions.executeCommand("repairArchive")}>
+          {i18n.t("command.repairArchive")}
+        </Button>
+      )}
       <p
         id="browse-message"
         className={archiveStatusClassName(archive.browseState)}

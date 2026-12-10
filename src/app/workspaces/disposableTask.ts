@@ -80,7 +80,7 @@ export function reduceDisposableTask(
           retryDescriptor: event.snapshot.retryDescriptor
             ? {
                 ...event.snapshot.retryDescriptor,
-                entryPaths: [...event.snapshot.retryDescriptor.entryPaths],
+                ...("entryPaths" in event.snapshot.retryDescriptor ? { entryPaths: [...event.snapshot.retryDescriptor.entryPaths] } : {}),
               }
             : null,
           terminalSummary: event.snapshot.terminalSummary ?? null,
@@ -165,7 +165,7 @@ function freezeState(state: {
     retryDescriptor: state.job.retryDescriptor
       ? Object.freeze({
           ...state.job.retryDescriptor,
-          entryPaths: Object.freeze([...state.job.retryDescriptor.entryPaths]) as unknown as string[],
+          ...("entryPaths" in state.job.retryDescriptor ? { entryPaths: Object.freeze([...state.job.retryDescriptor.entryPaths]) as unknown as string[] } : {}),
         })
       : null,
     terminalSummary: state.job.terminalSummary

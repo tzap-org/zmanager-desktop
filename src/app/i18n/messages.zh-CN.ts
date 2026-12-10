@@ -124,6 +124,7 @@ export const zhCnMessages = {
   "command.about": "关于 ZManager...",
   "command.add": "添加",
   "command.extract": "解压",
+  "command.repairArchive": "修复归档…",
   "command.test": "测试",
   "command.copy": "复制",
   "command.info": "信息",

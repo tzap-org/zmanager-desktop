@@ -111,6 +111,10 @@ tzap-plugin-signing = { path = "../../tzap/crates/tzap-plugin-signing" }
 # Backport the upstream VariantStrIter fix while Tauri requires GLib 0.18.
 glib = { path = "../vendor/glib" }
 
+[dev-dependencies]
+tempfile = "3"
+tzap-core = { path = "../../tzap/crates/tzap-core" }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

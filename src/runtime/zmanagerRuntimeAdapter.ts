@@ -1,3 +1,4 @@
+import { createArchiveRecoveryController } from "../app/controllers/archiveRecoveryController";
 import {
   APP_TITLE,
   COMMAND_INVALID_PASSWORD,
@@ -317,6 +318,8 @@ import {
   runStartCreate,
   runStartExtract,
   runTestArchive,
+  startTzapRecovery,
+  inspectTzapRecovery,
   validateDirectory,
   verifyTzapCertificate as verifyTzapCertificateCommand,
 } from "../api/commands";
@@ -348,6 +351,7 @@ import { isNativeCapabilityAvailable } from "../api/generated/nativeCapabilities
 import {
   isDesktopRuntime,
   openNativeDialog as openRuntimeDialog,
+  saveNativeDialog as saveRuntimeDialog,
 } from "../desktop/runtime";
 import {
   bindDesktopFileDrop,
@@ -2085,6 +2089,7 @@ const commandRouter = createCommandRouter({
       }
       openExtractDialog(mode);
     },
+    repairArchive: () => archiveRecoveryController.open(archiveCurrentPath()),
     test: () => void onTestArchive(),
     view: () => void onPreviewSelectedEntry(),
     copySelectedPaths: () => void copySelectedEntryPathsToClipboard(),
@@ -2256,8 +2261,30 @@ function handleReactAccountIntent(intent: ZManagerAccountIntent) {
   }
 }
 
+const archiveRecoveryController = createArchiveRecoveryController({
+  current: () => reactDialogSnapshot,
+  publish: setReactDialogSnapshot,
+  close: closeReactDialog,
+  choose: openNativeDialog,
+  save: (options) => saveRuntimeDialog(options, setOperationalStatus, {
+    unavailableInBrowser: message("nativeDialog.unavailableInBrowser"),
+    failed: message("nativeDialog.failed"),
+  }),
+  inspect: inspectTzapRecovery,
+  start: startTzapRecovery,
+  handoff: async (job) => { await jobHandoff.handoffAcceptedJob(job); },
+  errorMessage: (error) => asCommandError(error)?.message ?? "Could not start archive recovery.",
+  reportError: setOperationalStatus,
+});
+
 function handleReactDialogIntent(intent: ZManagerDialogIntent) {
   switch (intent.type) {
+    case "browseRepairOutput":
+    case "browseRecoveryArchive":
+    case "browseRecoveryDestination":
+    case "submitRecovery":
+      void archiveRecoveryController.handle(intent);
+      break;
     case "extract":
       openExtractDialog(intent.mode);
       break;

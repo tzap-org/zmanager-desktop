@@ -563,6 +563,19 @@ export type ValidateTzapSigningIdentityResponse = {
   warnings: string[];
 };
 
+export type TzapRecoveryInspection = Readonly<{
+  presentVolumes: number | null;
+  expectedVolumes: number | null;
+  missingVolumeIndices: readonly number[];
+  passwordRequired: boolean;
+  canSalvage: boolean;
+}>;
+
+export type TzapRecoveryRequest = { archivePath: string; password?: string } & (
+  | { operation: "repair"; outputPath?: string }
+  | { operation: "salvage"; destinationPath: string }
+);
+
 export type StartExtractRequest = {
   archivePath: string;
   destinationPath: string;
@@ -797,6 +810,16 @@ export type JobAvailableActionDto = {
 };
 
 export type JobRetryDescriptorDto =
+  | Readonly<{ retryKind: "tzapRepair"; actionId: string; archivePath: string }>
+  | Readonly<{ retryKind: "tzapSalvageVolume"; actionId: string; archivePath: string; destinationPath: string }>
+  | Readonly<{
+      retryKind: "tzapRecoveryPassword";
+      actionId: string;
+      archivePath: string;
+      outputPath: string | null;
+      destinationPath: string | null;
+      canSalvage: boolean;
+    }>
   | {
       retryKind: "extractArchive";
       actionId: string;
@@ -908,7 +931,9 @@ export type JobKind =
   | "appleArchiveExtract"
   | "archiveExtract"
   | "rawStreamExtract"
-  | "testArchive";
+  | "testArchive"
+  | "tzapRepair"
+  | "tzapSalvage";
 
 export type JobStatus = "queued" | "running" | "paused" | "cancelling" | "completed" | "failed" | "cancelled";
 

@@ -47,15 +47,15 @@
       "open", "openInside", "openOutside", "view", "properties", "exit",
       "selectAll", "deselectAll", "invertSelection", "selectByType",
       "deselectByType", "sortName", "sortType", "sortDate", "sortSize",
-      "flatView", "showButtonText", "options", "deleteTempFiles", "about"
+      "flatView", "showButtonText", "repairArchive", "options", "deleteTempFiles", "about"
     ],
     "macosApplicationOwnedCommandIds": [
       "about", "options", "open", "add", "closeArchive", "extract", "test",
-      "info", "selectAll", "helpContents"
+      "info", "selectAll", "repairArchive", "helpContents"
     ],
     "frontendNativeMenuAllowlist": [
       "about", "add", "closeArchive", "extract", "helpContents", "info",
-      "open", "options", "selectAll", "test"
+      "open", "options", "repairArchive", "selectAll", "test"
     ]
   },
   "windowSettings": {

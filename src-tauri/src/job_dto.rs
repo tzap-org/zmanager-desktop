@@ -59,6 +59,22 @@ pub enum JobRetryDescriptorDto {
         archive_path: String,
         entry_paths: Vec<String>,
     },
+    TzapRepair {
+        action_id: String,
+        archive_path: String,
+    },
+    TzapSalvageVolume {
+        action_id: String,
+        archive_path: String,
+        destination_path: String,
+    },
+    TzapRecoveryPassword {
+        action_id: String,
+        archive_path: String,
+        output_path: Option<String>,
+        destination_path: Option<String>,
+        can_salvage: bool,
+    },
     NativeDrag {
         action_id: String,
         archive_path: String,
@@ -105,6 +121,15 @@ pub enum JobKindDto {
     ArchiveExtract,
     RawStreamExtract,
     TestArchive,
+    TzapRepair,
+    TzapSalvage,
+}
+
+impl JobKindDto {
+    pub(crate) fn supports_run_controls(self) -> bool {
+        // The recovery API currently runs to completion once started.
+        !matches!(self, Self::TzapRepair | Self::TzapSalvage)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize)]

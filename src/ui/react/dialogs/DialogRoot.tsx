@@ -17,6 +17,7 @@ import { useExtractPasswordState } from "../archive/ExtractPasswordContext";
 import { PreferencesDialog } from "../preferences/PreferencesDialog";
 import { translatorForSnapshot } from "../shell/shellHelpers";
 import { DesktopDialog } from "./DesktopDialog";
+import { ArchiveRecoveryDialog } from "./ArchiveRecoveryDialog";
 import { SetupDialog } from "./SetupDialog";
 
 export function DialogRoot() {
@@ -34,6 +35,10 @@ export function DialogRoot() {
 
   if (snapshot.dialog.kind === "none") {
     return null;
+  }
+
+  if (snapshot.dialog.kind === "archiveRecovery") {
+    return <ArchiveRecoveryDialog dialog={snapshot.dialog} />;
   }
 
   if (snapshot.dialog.kind === "extract") {

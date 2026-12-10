@@ -1,10 +1,12 @@
 import type {
   CommandErrorDto,
   DesktopJobSnapshotDto,
+  JobRetryDescriptorDto,
   StartExtractRequest,
   StartJobResponseDto,
   TestArchiveRequest,
   NativeFileDragRequest,
+  TzapRecoveryRequest,
 } from "../../api/types";
 import { isPasswordErrorCode } from "../jobs";
 
@@ -16,8 +18,8 @@ export type DisposableTaskRecoveryResult =
   | "failed";
 
 export type DisposableTaskRecoveryControllerOptions = Readonly<{
-  promptForPassword(commandCode: string): string | null;
   startExtract(request: StartExtractRequest, origin?: "passwordRetry"): Promise<StartJobResponseDto>;
+  startTzapRecovery?(request: TzapRecoveryRequest): Promise<StartJobResponseDto>;
   startTest(request: TestArchiveRequest): Promise<StartJobResponseDto>;
   startNativeDrag?(request: NativeFileDragRequest): Promise<StartJobResponseDto>;
   handoffAcceptedJob(job: StartJobResponseDto): Promise<void>;
@@ -28,21 +30,62 @@ export type DisposableTaskRecoveryControllerOptions = Readonly<{
 export type DisposableTaskRecoveryController = Readonly<{
   retryWithPassword(
     snapshot: DesktopJobSnapshotDto,
+    password: string,
+  ): Promise<DisposableTaskRecoveryResult>;
+  salvageWithPassword(
+    snapshot: DesktopJobSnapshotDto, destinationPath: string, password: string, survivingVolume?: string,
   ): Promise<DisposableTaskRecoveryResult>;
 }>;
+
+export function salvageSourceForRetry(descriptor?: JobRetryDescriptorDto | null): string | null {
+  if (descriptor?.retryKind === "tzapRepair" || descriptor?.retryKind === "tzapSalvageVolume") return descriptor.archivePath;
+  if (descriptor?.retryKind === "tzapRecoveryPassword" && descriptor.canSalvage) return descriptor.archivePath;
+  return null;
+}
 
 export function createDisposableTaskRecoveryController(
   options: DisposableTaskRecoveryControllerOptions,
 ): DisposableTaskRecoveryController {
+  async function handoff(job: StartJobResponseDto): Promise<DisposableTaskRecoveryResult> {
+    try {
+      await options.handoffAcceptedJob(job);
+      return "started";
+    } catch (error) {
+      options.reportFailure(options.toCommandError(error)?.message
+        ?? "The replacement Job started, but its task window could not be opened.");
+      return "acceptedWithoutPresentation";
+    }
+  }
+
   return Object.freeze({
-    async retryWithPassword(snapshot) {
+    async salvageWithPassword(snapshot, destinationPath, password, survivingVolume) {
+      const descriptor = snapshot.retryDescriptor;
+      const archivePath = descriptor?.retryKind === "tzapSalvageVolume" ? survivingVolume : salvageSourceForRetry(descriptor);
+      if (!archivePath || !options.startTzapRecovery) return "unavailable";
+      if (!password) return "cancelled";
+
+      let job: StartJobResponseDto;
+      try {
+        job = await options.startTzapRecovery({
+          operation: "salvage",
+          archivePath,
+          destinationPath: descriptor?.retryKind === "tzapSalvageVolume" ? descriptor.destinationPath : destinationPath,
+          password,
+        });
+      } catch (error) {
+        options.reportFailure(options.toCommandError(error)?.message ?? "Could not start file recovery.");
+        return "failed";
+      }
+      return handoff(job);
+    },
+
+    async retryWithPassword(snapshot, password) {
       const descriptor = snapshot.retryDescriptor;
       const failureCode = snapshot.latestFailure?.code;
-      if (!descriptor || !isPasswordErrorCode(failureCode)) {
+      if (!descriptor || descriptor.retryKind === "tzapRepair" || descriptor.retryKind === "tzapSalvageVolume" || !isPasswordErrorCode(failureCode)) {
         return "unavailable";
       }
 
-      const password = options.promptForPassword(failureCode ?? "");
       if (!password) {
         return "cancelled";
       }
@@ -61,32 +104,40 @@ export function createDisposableTaskRecoveryController(
           });
           return "started";
         }
-        job = descriptor.retryKind === "testArchive"
-          ? await options.startTest({
-              archivePath: descriptor.archivePath,
-              ...(descriptor.entryPaths.length
-                ? { entryPaths: [...descriptor.entryPaths] }
-                : {}),
-              password,
-            })
-          : await options.startExtract({
-              archivePath: descriptor.archivePath,
-              destinationPath: descriptor.destinationPath,
-              overwrite: descriptor.overwrite,
-              destinationCollisionStrategy: descriptor.destinationCollisionStrategy,
-              ...(descriptor.entryPaths.length
-                ? { entryPaths: [...descriptor.entryPaths] }
-                : {}),
-              stripComponents: descriptor.stripComponents,
-              ...(descriptor.flattenPaths ? { flattenPaths: true } : {}),
-              ...(descriptor.deduplicateRoot ? { deduplicateRoot: true } : {}),
-              ...(descriptor.selectAll ? { selectAll: true, excludedEntryPaths: [...(descriptor.excludedEntryPaths ?? [])] } : {}),
-              tzapRestorePolicy: descriptor.tzapRestorePolicy ?? "portable",
-              tzapAllowDegraded: descriptor.tzapAllowDegraded ?? true,
-              ignoreSymlinks: descriptor.ignoreSymlinks ?? false,
-              ...(descriptor.locale ? { locale: descriptor.locale } : {}),
-              password,
-            }, "passwordRetry");
+        if (descriptor.retryKind === "tzapRecoveryPassword") {
+          if (!options.startTzapRecovery) return "unavailable";
+          const source = { archivePath: descriptor.archivePath, password };
+          job = await options.startTzapRecovery(descriptor.destinationPath
+            ? { ...source, operation: "salvage", destinationPath: descriptor.destinationPath }
+            : { ...source, operation: "repair", outputPath: descriptor.outputPath ?? undefined });
+        } else {
+          job = descriptor.retryKind === "testArchive"
+            ? await options.startTest({
+                archivePath: descriptor.archivePath,
+                ...(descriptor.entryPaths.length
+                  ? { entryPaths: [...descriptor.entryPaths] }
+                  : {}),
+                password,
+              })
+            : await options.startExtract({
+                archivePath: descriptor.archivePath,
+                destinationPath: descriptor.destinationPath,
+                overwrite: descriptor.overwrite,
+                destinationCollisionStrategy: descriptor.destinationCollisionStrategy,
+                ...(descriptor.entryPaths.length
+                  ? { entryPaths: [...descriptor.entryPaths] }
+                  : {}),
+                stripComponents: descriptor.stripComponents,
+                ...(descriptor.flattenPaths ? { flattenPaths: true } : {}),
+                ...(descriptor.deduplicateRoot ? { deduplicateRoot: true } : {}),
+                ...(descriptor.selectAll ? { selectAll: true, excludedEntryPaths: [...(descriptor.excludedEntryPaths ?? [])] } : {}),
+                tzapRestorePolicy: descriptor.tzapRestorePolicy ?? "portable",
+                tzapAllowDegraded: descriptor.tzapAllowDegraded ?? true,
+                ignoreSymlinks: descriptor.ignoreSymlinks ?? false,
+                ...(descriptor.locale ? { locale: descriptor.locale } : {}),
+                password,
+              }, "passwordRetry");
+        }
       } catch (error) {
         options.reportFailure(
           options.toCommandError(error)?.message
@@ -95,16 +146,7 @@ export function createDisposableTaskRecoveryController(
         return "failed";
       }
 
-      try {
-        await options.handoffAcceptedJob(job);
-        return "started";
-      } catch (error) {
-        options.reportFailure(
-          options.toCommandError(error)?.message
-            ?? "The replacement Job started, but its task window could not be opened.",
-        );
-        return "acceptedWithoutPresentation";
-      }
+      return handoff(job);
     },
   });
 }
