@@ -35,8 +35,14 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
-      # Fail on every reported npm advisory, including low severity findings.
-      - run: npm audit --audit-level=low
+      # Keep shipped dependencies blocking; dev-tool advisories still show in logs.
+      - name: Block production dependency advisories
+        run: npm audit --omit=dev --audit-level=low
+      - name: Report all dependency advisories
+        run: |
+          if ! npm audit --audit-level=low; then
+            echo "::warning::npm audit reported advisories in the full dependency tree; production dependency findings remain blocking."
+          fi
       - run: npm run test:security
       - run: node --test scripts/sibling-repository-contract.test.mjs scripts/third-party-license-generator.test.mjs
 

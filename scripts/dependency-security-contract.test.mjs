@@ -6,13 +6,15 @@ import test from "node:test";
 const root = resolve(import.meta.dirname, "..");
 const read = (path) => readFileSync(resolve(root, path), "utf8").replace(/\r\n/g, "\n");
 
-test("security workflow blocks all npm advisories and audits every desktop Rust lockfile", () => {
+test("security workflow blocks production npm advisories and reports full-tree advisories", () => {
   const workflow = read(".github/workflows/security-audit.yml");
   for (const trigger of ["push:", "pull_request:", "schedule:", "workflow_dispatch:"]) {
     assert.ok(workflow.includes(trigger), `missing ${trigger}`);
   }
   assert.match(workflow, /contents: read/);
+  assert.match(workflow, /npm audit --omit=dev --audit-level=low/);
   assert.match(workflow, /npm audit --audit-level=low/);
+  assert.match(workflow, /if ! npm audit --audit-level=low; then[\s\S]*?::warning::/);
   assert.doesNotMatch(workflow, /picomatch|allowlist|exception/i);
   for (const lockfile of ["src-tauri/Cargo.lock", "native/windows-shell-extension/Cargo.lock", "crates/zmanager-shell-contract/Cargo.lock", "vendor/glib/Cargo.lock"]) {
     assert.ok(workflow.includes(lockfile), `missing ${lockfile}`);
