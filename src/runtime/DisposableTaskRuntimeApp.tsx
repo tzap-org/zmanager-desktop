@@ -12,7 +12,9 @@ import {
   startTzapRecovery,
 } from "../api/commands";
 import type { JobEventDto, JobKind, JobStatus, NativeFileDragRequest, StartJobResponseDto } from "../api/types";
-import { createDisposableTaskRecoveryController, salvageSourceForRetry } from "../app/controllers/disposableTaskRecoveryController";
+import {
+  createDisposableTaskRecoveryController, needsSurvivingVolume, salvageSourceForRetry, type DisposableTaskRecoveryResult,
+} from "../app/controllers/disposableTaskRecoveryController";
 import {
   createDisposableTask,
   isLiveDisposableTask,
@@ -189,6 +191,16 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
     }
   };
 
+  const finishRecoveryRetry = (result: DisposableTaskRecoveryResult) => {
+    if (result === "started") {
+      setPasswordAction(null);
+      dispatch({ type: "continueInBackground" });
+    } else if (result === "acceptedWithoutPresentation") {
+      setPasswordAction(null);
+      setReplacementAccepted(true);
+    }
+  };
+
   const submitPassword = async (password: string) => {
     if (!passwordAction || retrying || replacementAccepted || !password) return;
     setRetrying(true);
@@ -197,31 +209,31 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
       const result = passwordAction.kind === "retry"
         ? await recovery.retryWithPassword(state.job, password)
         : await recovery.salvageWithPassword(state.job, passwordAction.destination, password, passwordAction.survivingVolume);
-      if (result === "started") {
-        setPasswordAction(null);
-        dispatch({ type: "continueInBackground" });
-      } else if (result === "acceptedWithoutPresentation") {
-        setPasswordAction(null);
-        setReplacementAccepted(true);
-      }
+      finishRecoveryRetry(result);
     } finally {
       setRetrying(false);
     }
   };
 
-  const chooseSalvageInput = async () => {
-    if (!salvageSourceForRetry(state.job.retryDescriptor) || retrying || replacementAccepted || passwordAction) return;
+  const chooseRecoveryInput = async () => {
+    const descriptor = state.job.retryDescriptor;
+    if ((!salvageSourceForRetry(descriptor) && !needsSurvivingVolume(descriptor)) || retrying || replacementAccepted || passwordAction) return;
     setRetrying(true);
     setSurfaceError("");
     try {
-      const descriptor = state.job.retryDescriptor;
-      if (descriptor?.retryKind === "tzapSalvageVolume") {
+      if (needsSurvivingVolume(descriptor)) {
         const survivingVolume = await openNativeDialog(
           { title: "Choose a surviving TZAP volume", filters: [{ name: "TZAP", extensions: ["tzap"] }] },
           setSurfaceError,
           { failed: "Could not choose a surviving volume.", unavailableInBrowser: "Archive selection requires the desktop app." },
         );
-        if (typeof survivingVolume === "string") setPasswordAction({ kind: "salvage", destination: descriptor.destinationPath, survivingVolume });
+        if (typeof survivingVolume === "string") {
+          if (descriptor.retryKind === "tzapRepairVolume") {
+            finishRecoveryRetry(await recovery.repairFromVolume(state.job, survivingVolume));
+          } else {
+            setPasswordAction({ kind: "salvage", destination: descriptor.destinationPath, survivingVolume });
+          }
+        }
         return;
       }
       const destination = await openNativeDialog(
@@ -245,7 +257,7 @@ function DisposableTaskRuntime({ bootstrap }: Readonly<{ bootstrap: DisposableTa
     onMinimize={() => { void minimizeDisposableTaskWindow(); }}
     onPause={() => { void pauseJob({ jobId: state.job.jobId }).catch(() => dispatch({ type: "controlRejected" })); }}
     onRetry={() => setPasswordAction({ kind: "retry" })}
-    onSalvage={() => { void chooseSalvageInput(); }}
+    onChooseRecoveryInput={() => { void chooseRecoveryInput(); }}
     passwordPrompt={passwordAction ? {
       submitLabel: passwordAction.kind === "salvage" ? "Recover files" : "Retry",
       onSubmit: (password) => { void submitPassword(password); },

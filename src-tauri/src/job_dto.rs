@@ -67,6 +67,11 @@ pub enum JobRetryDescriptorDto {
         action_id: String,
         archive_path: String,
     },
+    TzapRepairVolume {
+        action_id: String,
+        archive_path: String,
+        output_path: Option<String>,
+    },
     TzapSalvageVolume {
         action_id: String,
         archive_path: String,

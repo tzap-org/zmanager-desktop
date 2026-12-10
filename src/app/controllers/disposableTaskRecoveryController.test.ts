@@ -170,7 +170,19 @@ describe("disposable task recovery controller", () => {
     expect(startTzapRecovery).toHaveBeenNthCalledWith(4, {
       operation: "salvage", archivePath: "/archives/source.vol000.tzap", destinationPath: "/readable", password: "correct",
     });
-    expect(handoffAcceptedJob).toHaveBeenCalledTimes(4);
+    await expect(controller.repairFromVolume({
+      ...failure,
+      retryDescriptor: {
+        retryKind: "tzapRepairVolume",
+        actionId: "choose-surviving-volume",
+        archivePath: "/archives/source.vol001.tzap",
+        outputPath: "/fixed/copy.tzap",
+      },
+    }, "/archives/source.vol000.tzap")).resolves.toBe("started");
+    expect(startTzapRecovery).toHaveBeenNthCalledWith(5, {
+      operation: "repair", archivePath: "/archives/source.vol000.tzap", outputPath: "/fixed/copy.tzap",
+    });
+    expect(handoffAcceptedJob).toHaveBeenCalledTimes(5);
   });
 
   it("keeps an accepted replacement accepted when presentation fails", async () => {

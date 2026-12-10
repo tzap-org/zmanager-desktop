@@ -20,7 +20,7 @@ import {
   type DisposableTaskJobSnapshot,
   type DisposableTaskState,
 } from "../../../app/workspaces/disposableTask";
-import { salvageSourceForRetry } from "../../../app/controllers/disposableTaskRecoveryController";
+import { needsSurvivingVolume, salvageSourceForRetry } from "../../../app/controllers/disposableTaskRecoveryController";
 import { formatBytes } from "../../../app/formatting";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -36,7 +36,7 @@ export function DisposableTaskView({
   onMinimize,
   onPause,
   onRetry,
-  onSalvage,
+  onChooseRecoveryInput,
   passwordPrompt,
   onResume,
   onRunOutputAction,
@@ -54,7 +54,7 @@ export function DisposableTaskView({
   onMinimize(): void;
   onPause(): void;
   onRetry(): void;
-  onSalvage?(): void;
+  onChooseRecoveryInput?(): void;
   passwordPrompt?: RecoveryPasswordPromptProps;
   onResume(): void;
   onRunOutputAction(
@@ -238,9 +238,9 @@ export function DisposableTaskView({
           >
             <strong className="block">Task failed</strong>
             <span>{failureMessage}</span>
-            {salvageSourceForRetry(state.job.retryDescriptor) && !passwordPrompt && (
-              <Button type="button" variant="dialog" className="justify-self-start" onClick={onSalvage} disabled={retrying || retryDisabled}>
-                {state.job.retryDescriptor?.retryKind === "tzapSalvageVolume"
+            {(salvageSourceForRetry(state.job.retryDescriptor) || needsSurvivingVolume(state.job.retryDescriptor)) && !passwordPrompt && (
+              <Button type="button" variant="dialog" className="justify-self-start" onClick={onChooseRecoveryInput} disabled={retrying || retryDisabled}>
+                {needsSurvivingVolume(state.job.retryDescriptor)
                   ? "Choose a surviving volume…"
                   : state.job.retryDescriptor?.retryKind === "tzapSalvageDestination"
                     ? "Choose another destination…"

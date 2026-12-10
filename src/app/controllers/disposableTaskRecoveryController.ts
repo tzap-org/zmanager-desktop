@@ -32,15 +32,22 @@ export type DisposableTaskRecoveryController = Readonly<{
     snapshot: DesktopJobSnapshotDto,
     password: string,
   ): Promise<DisposableTaskRecoveryResult>;
+  repairFromVolume(snapshot: DesktopJobSnapshotDto, archivePath: string): Promise<DisposableTaskRecoveryResult>;
   salvageWithPassword(
     snapshot: DesktopJobSnapshotDto, destinationPath: string, password: string, survivingVolume?: string,
   ): Promise<DisposableTaskRecoveryResult>;
 }>;
 
 export function salvageSourceForRetry(descriptor?: JobRetryDescriptorDto | null): string | null {
-  if (descriptor?.retryKind === "tzapRepair" || descriptor?.retryKind === "tzapSalvageVolume" || descriptor?.retryKind === "tzapSalvageDestination") return descriptor.archivePath;
+  if (descriptor?.retryKind === "tzapRepair" || descriptor?.retryKind === "tzapSalvageDestination") return descriptor.archivePath;
   if (descriptor?.retryKind === "tzapRecoveryPassword" && descriptor.canSalvage) return descriptor.archivePath;
   return null;
+}
+
+export function needsSurvivingVolume(
+  descriptor?: JobRetryDescriptorDto | null,
+): descriptor is Extract<JobRetryDescriptorDto, { retryKind: "tzapRepairVolume" | "tzapSalvageVolume" }> {
+  return descriptor?.retryKind === "tzapRepairVolume" || descriptor?.retryKind === "tzapSalvageVolume";
 }
 
 export function createDisposableTaskRecoveryController(
@@ -57,32 +64,42 @@ export function createDisposableTaskRecoveryController(
     }
   }
 
+  async function startRecovery(request: TzapRecoveryRequest): Promise<DisposableTaskRecoveryResult> {
+    if (!options.startTzapRecovery) return "unavailable";
+    let job: StartJobResponseDto;
+    try {
+      job = await options.startTzapRecovery(request);
+    } catch (error) {
+      options.reportFailure(options.toCommandError(error)?.message ?? "Could not start archive recovery.");
+      return "failed";
+    }
+    return handoff(job);
+  }
+
   return Object.freeze({
+    async repairFromVolume(snapshot, archivePath) {
+      const descriptor = snapshot.retryDescriptor;
+      if (descriptor?.retryKind !== "tzapRepairVolume" || !archivePath) return "unavailable";
+      return startRecovery({ operation: "repair", archivePath, outputPath: descriptor.outputPath ?? undefined });
+    },
+
     async salvageWithPassword(snapshot, destinationPath, password, survivingVolume) {
       const descriptor = snapshot.retryDescriptor;
       const archivePath = descriptor?.retryKind === "tzapSalvageVolume" ? survivingVolume : salvageSourceForRetry(descriptor);
       if (!archivePath || !options.startTzapRecovery) return "unavailable";
       if (!password) return "cancelled";
-
-      let job: StartJobResponseDto;
-      try {
-        job = await options.startTzapRecovery({
-          operation: "salvage",
-          archivePath,
-          destinationPath: descriptor?.retryKind === "tzapSalvageVolume" ? descriptor.destinationPath : destinationPath,
-          password,
-        });
-      } catch (error) {
-        options.reportFailure(options.toCommandError(error)?.message ?? "Could not start file recovery.");
-        return "failed";
-      }
-      return handoff(job);
+      return startRecovery({
+        operation: "salvage",
+        archivePath,
+        destinationPath: descriptor?.retryKind === "tzapSalvageVolume" ? descriptor.destinationPath : destinationPath,
+        password,
+      });
     },
 
     async retryWithPassword(snapshot, password) {
       const descriptor = snapshot.retryDescriptor;
       const failureCode = snapshot.latestFailure?.code;
-      if (!descriptor || descriptor.retryKind === "tzapRepair" || descriptor.retryKind === "tzapSalvageVolume" || descriptor.retryKind === "tzapSalvageDestination" || !isPasswordErrorCode(failureCode)) {
+      if (!descriptor || descriptor.retryKind === "tzapRepair" || descriptor.retryKind === "tzapRepairVolume" || descriptor.retryKind === "tzapSalvageVolume" || descriptor.retryKind === "tzapSalvageDestination" || !isPasswordErrorCode(failureCode)) {
         return "unavailable";
       }
 

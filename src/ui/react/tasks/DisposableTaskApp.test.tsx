@@ -73,7 +73,7 @@ describe("disposable task view", () => {
       onMinimize() {},
       onPause() {},
       onRetry() {},
-      onSalvage() {},
+      onChooseRecoveryInput() {},
       onResume() {},
       onRunOutputAction() {},
     }));

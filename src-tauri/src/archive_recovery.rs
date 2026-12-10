@@ -139,6 +139,12 @@ fn start_recovery(request: TzapRecoveryRequest, registry: &JobRegistry) -> Resul
                         archive_path: source.to_string_lossy().into_owned(),
                         destination_path: destination.to_string_lossy().into_owned(),
                     })
+                } else if recovery_kind == RecoveryErrorKind::UnidentifiedPrimary && kind == JobKindDto::TzapRepair {
+                    Some(JobRetryDescriptorDto::TzapRepairVolume {
+                        action_id: "choose-surviving-volume".into(),
+                        archive_path: source.to_string_lossy().into_owned(),
+                        output_path: output.as_ref().map(|path| path.to_string_lossy().into_owned()),
+                    })
                 } else if retry_salvage_destination {
                     Some(salvage_destination_retry(&source))
                 } else if can_salvage {
@@ -470,6 +476,28 @@ mod tests {
         if !truncate_crypto_header {
             // Losing the entire volume identity requires an explicit new selection.
             fs::write(&damaged_volume, &damaged[..VOLUME_HEADER_LEN / 2]).unwrap();
+            let requested_output = dir.join("chosen.tzap");
+            let rejected_repair = run(json!({
+                "operation": "repair",
+                "archivePath": damaged_volume,
+                "outputPath": requested_output,
+                "password": "fixture password",
+            }));
+            assert_eq!(rejected_repair.status, JobStatusDto::Failed);
+            assert!(matches!(
+                &rejected_repair.retry_descriptor,
+                Some(JobRetryDescriptorDto::TzapRepairVolume { output_path: Some(path), .. }) if Path::new(path) == requested_output
+            ));
+            let repaired = run(json!({
+                "operation": "repair",
+                "archivePath": readable_volume,
+                "outputPath": requested_output,
+                "password": "fixture password",
+            }));
+            assert_eq!(repaired.status, JobStatusDto::Completed, "{:?}", repaired.latest_failure);
+            assert_eq!(repaired.output_artifacts.len(), 3);
+            assert!(dir.join("chosen.vol001.tzap").is_file());
+
             let destination = dir.join("recovered-after-selection");
             let failed = run(json!({
                 "operation": "salvage",
