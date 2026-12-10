@@ -100,10 +100,24 @@ export async function observeWindowsDefaultBrowserNavigation(
   child.stderr.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => { stdout += chunk; });
   child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-  let observerExited = false;
+  const observerState: {
+    exited: boolean;
+    spawnFailure: NodeJS.ErrnoException | null;
+    exitCode: number | null;
+    exitSignal: NodeJS.Signals | null;
+  } = { exited: false, spawnFailure: null, exitCode: null, exitSignal: null };
   const exit = new Promise<number>((resolve) => {
-    child.once("error", () => { observerExited = true; resolve(1); });
-    child.once("close", (code) => { observerExited = true; resolve(code ?? 1); });
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      observerState.exited = true;
+      observerState.spawnFailure = error;
+      resolve(1);
+    });
+    child.once("close", (code, signal) => {
+      observerState.exited = true;
+      observerState.exitCode = code;
+      observerState.exitSignal = signal;
+      resolve(code ?? 1);
+    });
   });
 
   try {
@@ -111,12 +125,19 @@ export async function observeWindowsDefaultBrowserNavigation(
     // exceed five seconds on a cold hosted Windows runner. Keep the observer
     // startup bound separate from the navigation observation bound so a slow
     // runner does not fail before it has installed its handlers.
-    const readyDeadline = Date.now() + 15_000;
-    while (!existsSync(readyPath) && !observerExited && Date.now() < readyDeadline) {
+    const readyStartedAt = Date.now();
+    const readyDeadline = readyStartedAt + 15_000;
+    while (!existsSync(readyPath) && !observerState.exited && Date.now() < readyDeadline) {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     if (!existsSync(readyPath)) {
-      throw new Error("Default browser observer did not become ready.");
+      const runtimeErrorCode = stderr.match(/\bERR_[A-Z0-9_]+\b/u)?.[0];
+      const details = observerState.spawnFailure
+        ? `spawn failed: ${observerState.spawnFailure.code ?? "unknown"}`
+        : observerState.exited
+          ? `child exited before readiness (code=${observerState.exitCode ?? "unknown"}, signal=${observerState.exitSignal ?? "none"}${runtimeErrorCode ? `, runtime=${runtimeErrorCode}` : ""})`
+          : `timed out after ${Date.now() - readyStartedAt}ms`;
+      throw new Error(`Default browser observer did not become ready (${details}).`);
     }
 
     // Baseline collection must finish before the opener can navigate. Starting
