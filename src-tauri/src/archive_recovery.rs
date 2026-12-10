@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use zmanager_core::engine::tzap::{
-    RecoveryErrorKind, TzapError, TzapRepairRequest, TzapX509TrustOptions, inspect_tzap_salvage, repair_tzap, salvage_tzap_extract,
+    RecoveryErrorKind, TzapError, TzapRepairRequest, TzapSalvageReport, TzapX509TrustOptions, inspect_tzap_salvage, repair_tzap, salvage_tzap_extract,
     summarize_tzap_public_metadata,
 };
 
@@ -94,7 +94,21 @@ fn start_recovery(request: TzapRecoveryRequest, registry: &JobRegistry) -> Resul
         registry.emit_direct_event(&job_id, started);
         let password = request.password.as_deref().filter(|password| !password.is_empty());
         let result = match (kind, output.as_deref()) {
-            (JobKindDto::TzapSalvage, Some(destination)) => run_salvage(&source, destination, password),
+            (JobKindDto::TzapSalvage, Some(destination)) => match salvage_tzap_extract(&source, destination, password, Default::default()) {
+                Ok(report) if report.failed => {
+                    let retry = report.retry_destination.then(|| salvage_destination_retry(&source));
+                    let mut error = CommandErrorDto::operation_failed(if retry.is_some() {
+                        "No files could be written to this folder. Choose a different destination to retry."
+                    } else {
+                        "No readable files could be recovered. Show details to see which files were skipped and why."
+                    });
+                    error.retryable = retry.is_some();
+                    registry.commit_reported_failure(&job_id, kind, error, salvage_summary(report), retry);
+                    return;
+                }
+                Ok(report) => Ok((salvage_summary(report), vec![(JobArtifactKindDto::Directory, destination.to_path_buf())])),
+                Err(error) => Err(error),
+            },
             _ => run_repair(&source, output.as_deref(), password),
         };
         match result {
@@ -106,6 +120,8 @@ fn start_recovery(request: TzapRecoveryRequest, registry: &JobRegistry) -> Resul
             Err(error) => {
                 let recovery_kind = error.recovery_kind();
                 let can_salvage = kind == JobKindDto::TzapRepair && recovery_kind.offers_salvage(|| inspect_tzap_salvage(&source));
+                let retry_salvage_destination =
+                    kind == JobKindDto::TzapSalvage && matches!((&error, &output), (TzapError::Io { path, .. }, Some(destination)) if path == destination);
                 let mut error = map_recovery_error(error);
                 let retry = if matches!(recovery_kind, RecoveryErrorKind::PasswordRequired | RecoveryErrorKind::HeaderAuthentication) {
                     let output_path = output.as_deref().map(|path| path.to_string_lossy().into_owned());
@@ -123,6 +139,8 @@ fn start_recovery(request: TzapRecoveryRequest, registry: &JobRegistry) -> Resul
                         archive_path: source.to_string_lossy().into_owned(),
                         destination_path: destination.to_string_lossy().into_owned(),
                     })
+                } else if retry_salvage_destination {
+                    Some(salvage_destination_retry(&source))
                 } else if can_salvage {
                     Some(JobRetryDescriptorDto::TzapRepair { action_id: "recover-readable-files".into(), archive_path: source.to_string_lossy().into_owned() })
                 } else {
@@ -154,21 +172,18 @@ fn run_repair(source: &Path, output: Option<&Path>, password: Option<&str>) -> R
     Ok((JobTerminalSummaryDto { written_entries: outputs.len(), skipped_entries: None, partial: false, written_bytes: 0, warnings: Vec::new() }, outputs))
 }
 
-fn run_salvage(source: &Path, destination: &Path, password: Option<&str>) -> RecoveryResult {
-    let report = salvage_tzap_extract(source, destination, password, Default::default())?;
-    if report.failed {
-        return Err(TzapError::Repair("No readable files could be recovered.".into()));
+fn salvage_destination_retry(source: &Path) -> JobRetryDescriptorDto {
+    JobRetryDescriptorDto::TzapSalvageDestination { action_id: "choose-recovery-destination".into(), archive_path: source.to_string_lossy().into_owned() }
+}
+
+fn salvage_summary(report: TzapSalvageReport) -> JobTerminalSummaryDto {
+    JobTerminalSummaryDto {
+        written_entries: report.restored_entries,
+        skipped_entries: Some(report.skipped_entries),
+        partial: !report.failed && (report.skipped_entries > 0 || !report.warnings.is_empty()),
+        written_bytes: 0,
+        warnings: report.warnings,
     }
-    Ok((
-        JobTerminalSummaryDto {
-            written_entries: report.restored_entries,
-            skipped_entries: Some(report.skipped_entries),
-            partial: report.skipped_entries > 0 || !report.warnings.is_empty(),
-            written_bytes: 0,
-            warnings: report.warnings,
-        },
-        vec![(JobArtifactKindDto::Directory, destination.to_path_buf())],
-    ))
 }
 
 fn output_actions(outputs: Vec<(JobArtifactKindDto, PathBuf)>) -> (Vec<JobOutputArtifactDto>, Vec<JobAvailableActionDto>) {
@@ -387,19 +402,25 @@ mod tests {
             let job = start_recovery(serde_json::from_value(request).unwrap(), &registry).unwrap();
             wait_for_terminal(&registry, &job.job_id)
         };
-        let repaired = run(json!({
-            "operation": "repair",
-            "archivePath": source,
-            "password": "fixture password",
-        }));
-        assert_eq!(repaired.status, JobStatusDto::Failed, "{:?}", repaired.latest_failure);
         if truncate_crypto_header {
-            assert!(matches!(&repaired.retry_descriptor, Some(JobRetryDescriptorDto::TzapRepair { .. })));
+            let repaired = run(json!({
+                "operation": "repair",
+                "archivePath": readable_volume,
+                "password": "fixture password",
+            }));
+            assert_eq!(repaired.status, JobStatusDto::Completed, "{:?}", repaired.latest_failure);
+            assert_eq!(repaired.output_artifacts.len(), 3);
         } else {
-            assert_eq!(repaired.latest_failure.as_ref().and_then(|failure| failure.code), Some(crate::constants::COMMAND_ERROR_INVALID_PASSWORD));
-            assert!(matches!(&repaired.retry_descriptor, Some(JobRetryDescriptorDto::TzapRecoveryPassword { can_salvage: true, destination_path: None, .. })));
+            let rejected = run(json!({
+                "operation": "repair",
+                "archivePath": source,
+                "password": "incorrect password",
+            }));
+            assert_eq!(rejected.status, JobStatusDto::Failed, "{:?}", rejected.latest_failure);
+            assert_eq!(rejected.latest_failure.as_ref().and_then(|failure| failure.code), Some(crate::constants::COMMAND_ERROR_INVALID_PASSWORD));
+            assert!(matches!(&rejected.retry_descriptor, Some(JobRetryDescriptorDto::TzapRecoveryPassword { can_salvage: true, destination_path: None, .. })));
+            assert!(rejected.output_artifacts.is_empty());
         }
-        assert!(repaired.output_artifacts.is_empty());
 
         let destination = dir.join("recovered");
         if truncate_crypto_header {
@@ -420,6 +441,31 @@ mod tests {
         assert_eq!(fs::read(destination.join("payload.txt")).unwrap(), payload);
         assert_eq!(fs::read(&readable_volume).unwrap(), surviving);
         assert_eq!(fs::read(&damaged_volume).unwrap(), damaged);
+        assert!(salvaged.terminal_summary.as_ref().unwrap().warnings.iter().any(|warning| warning.starts_with("Skipped volume ")));
+
+        if truncate_crypto_header {
+            let collision = run(json!({
+                "operation": "salvage",
+                "archivePath": source,
+                "destinationPath": destination,
+                "password": "fixture password",
+            }));
+            assert_eq!(collision.status, JobStatusDto::Failed, "{:?}", collision.latest_failure);
+            assert!(matches!(collision.retry_descriptor, Some(JobRetryDescriptorDto::TzapSalvageDestination { .. })));
+            let summary = collision.terminal_summary.as_ref().unwrap();
+            assert_eq!(summary.skipped_entries, Some(1));
+            assert!(summary.warnings.iter().any(|warning| warning.contains("payload.txt") && warning.contains("overwrite")));
+            assert_eq!(fs::read(destination.join("payload.txt")).unwrap(), payload);
+            let replacement = dir.join("recovered-after-collision");
+            let retried = run(json!({
+                "operation": "salvage",
+                "archivePath": source,
+                "destinationPath": replacement,
+                "password": "fixture password",
+            }));
+            assert_eq!(retried.status, JobStatusDto::Completed, "{:?}", retried.latest_failure);
+            assert_eq!(fs::read(replacement.join("payload.txt")).unwrap(), payload);
+        }
 
         if !truncate_crypto_header {
             // Losing the entire volume identity requires an explicit new selection.

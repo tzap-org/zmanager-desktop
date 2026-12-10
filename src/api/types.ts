@@ -811,6 +811,7 @@ export type JobAvailableActionDto = {
 
 export type JobRetryDescriptorDto =
   | Readonly<{ retryKind: "tzapRepair"; actionId: string; archivePath: string }>
+  | Readonly<{ retryKind: "tzapSalvageDestination"; actionId: string; archivePath: string }>
   | Readonly<{ retryKind: "tzapSalvageVolume"; actionId: string; archivePath: string; destinationPath: string }>
   | Readonly<{
       retryKind: "tzapRecoveryPassword";

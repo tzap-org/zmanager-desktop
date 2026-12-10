@@ -221,7 +221,7 @@ export function DisposableTaskView({
           </div>
         </div>
 
-        {(repair || salvage) && terminalSummary && (
+        {(repair || salvage) && terminalSummary && state.phase !== "failed" && (
           <div role="status" className="grid gap-1 text-sm">
             <strong>{repair
               ? terminalSummary.writtenEntries === 0 ? "The archive is already healthy." : "Repaired archive verified."
@@ -240,7 +240,11 @@ export function DisposableTaskView({
             <span>{failureMessage}</span>
             {salvageSourceForRetry(state.job.retryDescriptor) && !passwordPrompt && (
               <Button type="button" variant="dialog" className="justify-self-start" onClick={onSalvage} disabled={retrying || retryDisabled}>
-                {state.job.retryDescriptor?.retryKind === "tzapSalvageVolume" ? "Choose a surviving volume…" : "Recover readable files…"}
+                {state.job.retryDescriptor?.retryKind === "tzapSalvageVolume"
+                  ? "Choose a surviving volume…"
+                  : state.job.retryDescriptor?.retryKind === "tzapSalvageDestination"
+                    ? "Choose another destination…"
+                    : "Recover readable files…"}
               </Button>
             )}
             <Button

@@ -10,7 +10,7 @@ use std::{
 use tokio::sync::{mpsc, watch};
 
 use crate::constants;
-use crate::error::ErrorSeverityDto;
+use crate::error::{CommandErrorDto, ErrorSeverityDto};
 #[cfg(test)]
 use crate::job_dto::TestJobEventsSnapshot;
 use crate::job_dto::{
@@ -1047,6 +1047,21 @@ impl JobRegistry {
     }
 
     pub fn emit_direct_event(&self, job_id: &str, event: JobEventDto) {
+        self.emit_direct_event_with_report(job_id, event, None);
+    }
+
+    pub(crate) fn commit_reported_failure(
+        &self,
+        job_id: &str,
+        kind: JobKindDto,
+        error: CommandErrorDto,
+        summary: JobTerminalSummaryDto,
+        retry: Option<JobRetryDescriptorDto>,
+    ) {
+        self.emit_direct_event_with_report(job_id, JobEventDto::failed_from_command_error(kind, error), Some((summary, retry)));
+    }
+
+    fn emit_direct_event_with_report(&self, job_id: &str, event: JobEventDto, report: Option<(JobTerminalSummaryDto, Option<JobRetryDescriptorDto>)>) {
         self.with_lock(|state| {
             let Some(record) = state.jobs.get_mut(job_id) else {
                 return;
@@ -1114,6 +1129,12 @@ impl JobRegistry {
                 _ => {}
             }
 
+            if record.status == JobStatusDto::Failed
+                && let Some((summary, retry)) = report
+            {
+                record.terminal_summary = Some(summary);
+                record.retry_descriptor = retry;
+            }
             apply_event_to_progress(record, &event);
             record_test_event(record, event);
             if record.status.is_terminal() && record.terminal_sequence.is_none() {

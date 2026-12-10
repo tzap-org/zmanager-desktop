@@ -38,7 +38,7 @@ export type DisposableTaskRecoveryController = Readonly<{
 }>;
 
 export function salvageSourceForRetry(descriptor?: JobRetryDescriptorDto | null): string | null {
-  if (descriptor?.retryKind === "tzapRepair" || descriptor?.retryKind === "tzapSalvageVolume") return descriptor.archivePath;
+  if (descriptor?.retryKind === "tzapRepair" || descriptor?.retryKind === "tzapSalvageVolume" || descriptor?.retryKind === "tzapSalvageDestination") return descriptor.archivePath;
   if (descriptor?.retryKind === "tzapRecoveryPassword" && descriptor.canSalvage) return descriptor.archivePath;
   return null;
 }
@@ -82,7 +82,7 @@ export function createDisposableTaskRecoveryController(
     async retryWithPassword(snapshot, password) {
       const descriptor = snapshot.retryDescriptor;
       const failureCode = snapshot.latestFailure?.code;
-      if (!descriptor || descriptor.retryKind === "tzapRepair" || descriptor.retryKind === "tzapSalvageVolume" || !isPasswordErrorCode(failureCode)) {
+      if (!descriptor || descriptor.retryKind === "tzapRepair" || descriptor.retryKind === "tzapSalvageVolume" || descriptor.retryKind === "tzapSalvageDestination" || !isPasswordErrorCode(failureCode)) {
         return "unavailable";
       }
 
