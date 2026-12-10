@@ -136,6 +136,7 @@ test("the development lockfile uses the reviewed codec sources and excludes yank
     "tzap-core must resolve to the local patch provisioned by the sibling bootstrap");
   assert.deepEqual(versions("zstd"), ["0.14.3"]);
   assert.deepEqual(versions("zstd-safe"), ["8.2.0"]);
+  assert.deepEqual(versions("p521"), ["0.14.1"]);
   assert.deepEqual(versions("crypto-bigint"), ["0.7.11"]);
   assert.deepEqual(versions("pin-project-lite"), ["0.2.19"]);
   assert.deepEqual(versions("url"), ["2.5.9"]);
