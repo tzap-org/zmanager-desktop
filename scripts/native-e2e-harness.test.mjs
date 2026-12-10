@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import test from "node:test";
 import { executeAsync } from "@wdio/utils";
 import { countInstalledApplicationProcesses, observeWindowsDefaultBrowserNavigation } from "../e2e/tauri/helpers/registeredProtocol.ts";
@@ -28,8 +28,13 @@ test("macOS singleton evidence counts the tested executable rather than other in
 test("the configured WDIO wrapper allows a hosted handoff beyond the UI timeout", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "zmanager-wdio-budget-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const previous = { ...process.env };
-  t.after(() => { process.env = previous; });
+  const previous = new Map(Object.entries(process.env));
+  t.after(() => {
+    for (const key of Object.keys(process.env)) {
+      if (!previous.has(key)) delete process.env[key];
+    }
+    for (const [key, value] of previous) process.env[key] = value;
+  });
   process.env.TZAP_E2E_ENV = "staging";
   process.env.TZAP_E2E_USERNAME = "harness-fixture";
   process.env.TZAP_E2E_PASSWORD = "harness-fixture";
@@ -91,7 +96,7 @@ function observerFixture(t, { invalidInterpreter = false, withinModuleScope = fa
     delete process.env.ZMANAGER_OBSERVER_RUNTIME_ERROR;
     rmSync(root, { recursive: true, force: true });
   });
-  process.env.PATH = `${bin}:${previousPath}`;
+  process.env.PATH = `${bin}${delimiter}${previousPath ?? ""}`;
   process.env.ZMANAGER_OBSERVER_FIXTURE = root;
   Object.defineProperty(process, "platform", { value: "win32" });
   return root;
@@ -112,14 +117,14 @@ test("Windows browser observation dispatches sign-in only after its baseline is 
 });
 
 test("Windows browser observation fails promptly when the observer exits before readiness", { timeout: 2_000, skip: process.platform === "win32" }, async (t) => {
-  observerFixture(t);
+  const root = observerFixture(t);
   process.env.ZMANAGER_OBSERVER_EXIT_EARLY = "1";
   process.env.ZMANAGER_OBSERVER_RUNTIME_ERROR = "ERR_UNKNOWN_FILE_EXTENSION";
   await assert.rejects(observeWindowsDefaultBrowserNavigation("https://staging.tzap.org", async () => assert.fail("an exited observer must not dispatch navigation"), 1), /did not become ready.*exited before readiness.*code=1.*runtime=ERR_UNKNOWN_FILE_EXTENSION/);
 });
 
 test("Windows browser observation reports observer spawn failures", { skip: process.platform === "win32" }, async (t) => {
-  observerFixture(t, { invalidInterpreter: true });
+  const root = observerFixture(t, { invalidInterpreter: true });
   await assert.rejects(observeWindowsDefaultBrowserNavigation("https://staging.tzap.org", async () => assert.fail("a spawn failure must not dispatch navigation"), 1), /did not become ready.*spawn failed.*ENOENT/);
 });
 

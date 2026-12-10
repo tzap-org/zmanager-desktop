@@ -133,7 +133,7 @@ export async function observeWindowsDefaultBrowserNavigation(
     if (!existsSync(readyPath)) {
       const runtimeErrorCode = stderr.match(/\bERR_[A-Z0-9_]+\b/u)?.[0];
       const details = observerState.spawnFailure
-        ? `spawn failed: ${observerState.spawnFailure.code ?? "unknown"}`
+        ? `spawn failed: ${observerState.spawnFailure.code ?? "unknown"} (requested powershell.exe)`
         : observerState.exited
           ? `child exited before readiness (code=${observerState.exitCode ?? "unknown"}, signal=${observerState.exitSignal ?? "none"}${runtimeErrorCode ? `, runtime=${runtimeErrorCode}` : ""})`
           : `timed out after ${Date.now() - readyStartedAt}ms`;
