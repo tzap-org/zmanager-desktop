@@ -4,6 +4,6 @@ btrfs-core https://github.com/frankmanzhu/btrfs-core.git macos/fix-codec-advisor
 forensic-vfs-engine https://github.com/frankmanzhu/forensic-vfs-engine.git macos/iso-0.8-vfs-0.7-compat 77ebf15727aae533ad30aeff34036477c2d677bc
 iso9660-forensic https://github.com/frankmanzhu/iso9660-forensic.git macos/fix-hybrid-session-selection 2e8619d6cc39e4741bdc8c17812d76470a76c8ab
 localsend-rs https://github.com/frankmanzhu/localsend-rs.git main 6d750afe38595299847b31cba03f2453dc639b1a
-tzap https://github.com/tzap-org/tzap.git main 317f65534f6fb5f632581963f75940d1d574aac7
-zmanager https://github.com/tzap-org/zmanager.git main 55559a38818cb6aa2fe0112df2aa7e89f7994643
+tzap https://github.com/tzap-org/tzap.git main 34125729f1cea8be93198e646761e4422b910f26
+zmanager https://github.com/tzap-org/zmanager.git main c0a343bf4dbfc4c6567374fabf886294acb1ae36
 zfs-forensic-core https://github.com/frankmanzhu/zfs-forensic-core.git macos/fix-codec-advisories 6b76a3d33e9f4df87cdbd228e3acd845c0d6b496
