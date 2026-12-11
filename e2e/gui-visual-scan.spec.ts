@@ -742,6 +742,7 @@ test("Preferences invalid output keeps scroll ownership at tall and compact size
   const tallBefore = await measureDesktopDialogLayout(page);
   await page.locator("#pref-output-location").click();
   await page.locator('[role="option"][data-value="customFolder"]').click();
+  await page.locator("#pref-custom-output").fill("");
   await expect(page.locator("#pref-custom-output-validation")).toBeVisible();
   const tallAfter = await measureDesktopDialogLayout(page);
   expect(tallAfter.surface.height).toBeGreaterThan(tallBefore.surface.height);
@@ -755,6 +756,7 @@ test("Preferences invalid output keeps scroll ownership at tall and compact size
   await openDevSurface(page, "preferences");
   await page.locator("#pref-output-location").click();
   await page.locator('[role="option"][data-value="customFolder"]').click();
+  await page.locator("#pref-custom-output").fill("");
   await expect(page.locator("#pref-custom-output-validation")).toBeVisible();
   const compact = await measureDesktopDialogLayout(page);
   expect(compact.surface.bottom).toBeLessThanOrEqual(540 + 2);
@@ -769,6 +771,7 @@ test("Preferences invalid output keeps scroll ownership at tall and compact size
   await openDevSurface(page, "preferences");
   await page.locator("#pref-output-location").click();
   await page.locator('[role="option"][data-value="customFolder"]').click();
+  await page.locator("#pref-custom-output").fill("");
   await expect(page.locator("#pref-custom-output-validation")).toBeVisible();
   const medium = await measureDesktopDialogLayout(page);
   expect(medium.surface.bottom).toBeLessThanOrEqual(700 + 2);
@@ -788,6 +791,7 @@ test("Preferences invalid output keeps scroll ownership at tall and compact size
   await openDevSurface(page, "preferences");
   await page.locator("#pref-output-location").click();
   await page.locator('[role="option"][data-value="customFolder"]').click();
+  await page.locator("#pref-custom-output").fill("");
   await expect(page.locator("#pref-custom-output-validation")).toBeVisible();
   const zhTall = await measureDesktopDialogLayout(page);
   expect(zhTall.surface.bottom).toBeLessThanOrEqual(1000 + 2);
