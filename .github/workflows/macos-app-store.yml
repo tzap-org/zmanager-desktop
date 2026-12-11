@@ -51,7 +51,7 @@ jobs:
     needs: resolve-sibling-inputs
     env:
       APP_VERSION: ${{ inputs.app_version }}
-      ZMANAGER_BUILD_NUMBER: ${{ github.run_number }}
+      ZMANAGER_BUILD_NUMBER: ${{ github.run_id }}
       ZMANAGER_MACOS_DISTRIBUTION: app-store
       ZMANAGER_APP_STORE_VERSION: ${{ inputs.app_version }}
       ZMANAGER_APP_STORE_APPLE_ID: "6843646075"
@@ -176,7 +176,7 @@ jobs:
       - name: Upload package artifact
         uses: actions/upload-artifact@v6
         with:
-          name: zmanager-macos-app-store-${{ inputs.app_version }}-${{ github.run_number }}
+          name: zmanager-macos-app-store-${{ inputs.app_version }}-${{ github.run_id }}
           path: ${{ runner.temp }}/zmanager-app-store/*.pkg
           if-no-files-found: error
           retention-days: 90

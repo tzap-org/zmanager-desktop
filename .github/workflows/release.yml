@@ -78,9 +78,9 @@ jobs:
           node-version-file: .node-version
           cache: npm
 
-      - name: Bind release version
+      - name: Bind macOS distribution build number
         run: |
-          echo "ZMANAGER_RELEASE_BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "ZMANAGER_RELEASE_BUILD_NUMBER=${{ github.run_id }}" >> "$GITHUB_ENV"
 
       - name: Install build and test dependencies
         run: |

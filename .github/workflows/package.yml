@@ -387,7 +387,7 @@ jobs:
       - name: Build and inspect ad-hoc release bundle
         if: matrix.flavor == 'macos'
         env:
-          ZMANAGER_BUILD_NUMBER: ${{ github.run_number }}
+          ZMANAGER_BUILD_NUMBER: ${{ github.run_id }}
           ZMANAGER_MACOS_STAGE_DIR: /tmp/zmanager-macos-ci
         run: |
           mkdir -p /tmp/zmanager-macos-ci
