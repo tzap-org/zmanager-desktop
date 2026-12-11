@@ -13,3 +13,4 @@
 "shellAction.extractHere" = "解压到此处";
 "shellAction.extractToFolder" = "解压到同名文件夹";
 "shellAction.extractToFolderNamed" = "解压到 \"%@\"";
+"finder.testConnection" = "测试 ZManager 连接";

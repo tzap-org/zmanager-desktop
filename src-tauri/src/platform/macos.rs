@@ -20,6 +20,9 @@ use crate::job_dto::{JobEventDto, JobKindDto, JobTerminalSummaryDto};
 use crate::job_registry::JobRegistry;
 use crate::native_drag_session::NativeDragSessionRegistry;
 
+#[path = "macos_finder.rs"]
+mod finder_integration;
+
 pub struct MacOsPlatform;
 
 impl DiagnosticLogPolicy for MacOsPlatform {
@@ -493,6 +496,10 @@ pub(super) fn shell_integration_setup() -> ShellIntegrationSetupDto {
     shell_integration_setup_with(probe_finder_sync(), probes)
 }
 
+pub(super) fn macos_finder_integration(action: crate::dto::FinderIntegrationAction) -> Result<crate::dto::FinderIntegrationDto, String> {
+    finder_integration::run(action)
+}
+
 fn shell_integration_setup_with(finder: FinderSyncStatus, probes: &MacOsExtensionProbes) -> ShellIntegrationSetupDto {
     let (finder_state, finder_settings_target) = match finder {
         FinderSyncStatus::Enabled => ("satisfied", None),
@@ -612,6 +619,11 @@ fn record_shell_action_receipt() {
 }
 
 fn ingest_macos_native_event(event: crate::native_launch_inbox::NativeInboundEvent, inbox: &crate::native_launch_inbox::NativeLaunchInbox) {
+    if let crate::native_launch_inbox::NativeInboundPayload::ShellActionToken(payload) = &event.payload
+        && finder_integration::acknowledge(&payload.request_token)
+    {
+        return;
+    }
     ingest_macos_native_event_with(event, inbox, MacOsPlatform::consume_shell_action_request, record_shell_action_receipt);
 }
 

@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { preferencesWithPatch } from "../../../app/preferences";
@@ -30,6 +30,73 @@ describe("React preferences dialog", () => {
     expect(html).toContain('id="pref-tzap-restore-policy"');
     expect(html).toContain('id="pref-tzap-allow-degraded"');
     expect(html).toContain('id="preferences-save"');
+  });
+
+  it("shows the macOS handler separately from duplicate providers and the observed receiver", () => {
+    const initial = createInitialZManagerReactSnapshot();
+    const actions = { ...noopZManagerReactActions, handleDialogIntent: vi.fn() };
+    const canonical = "/Applications/ZManager.app";
+    const duplicate = "/Applications/ZManager 2.app";
+    const store = createZManagerAppStore(createZManagerReactSnapshot({
+      ...preferencesSnapshot(),
+      runtime: {
+        ...initial.runtime,
+        isDesktop: true,
+        isMacOs: true,
+        finderIntegration: {
+          busy: false,
+          error: false,
+          status: {
+            thisCopy: canonical,
+            defaultHandler: canonical,
+            handlerState: "resolved",
+            providers: [canonical, duplicate].map((appPath) => ({
+              appPath,
+              extensionPath: `${appPath}/Contents/PlugIns/ZManagerFinderExtension.appex`,
+              election: "enabled",
+            })),
+            repair: null,
+            test: { state: "received", defaultHandler: canonical, provider: duplicate, receiver: canonical },
+          },
+        },
+      },
+    }), actions);
+    const rendered = render(createElement(
+      ZManagerAppRuntimeProvider,
+      { store },
+      createElement(PreferencesDialog),
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Finder Integration" }));
+    expect(screen.getByText("Default Finder menu handler").nextElementSibling?.textContent).toBe(canonical);
+    expect(screen.getByText(duplicate, { exact: false, selector: "li" })).toBeTruthy();
+    expect(screen.getByText(`Clicked provider ${duplicate}`)).toBeTruthy();
+    expect(screen.getByText(`Actual receiver ${canonical}`)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Repair Finder Registration" }));
+    expect(actions.handleDialogIntent).toHaveBeenCalledWith({ type: "macosFinderIntegration", action: "repair" });
+    fireEvent.click(screen.getByRole("button", { name: "Test Finder Connection" }));
+    expect(actions.handleDialogIntent).toHaveBeenCalledWith({ type: "macosFinderIntegration", action: "startTest" });
+    const current = store.getSnapshot();
+    const status = current.runtime.finderIntegration!.status!;
+    act(() => store.publish({
+      ...current,
+      runtime: {
+        ...current.runtime,
+        finderIntegration: {
+          busy: false,
+          error: false,
+          status: { ...status, test: {
+            state: "pending",
+            defaultHandler: canonical,
+            provider: null,
+            receiver: null,
+          } },
+        },
+      },
+    }));
+    actions.handleDialogIntent.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen Finder Test Folder" }));
+    expect(actions.handleDialogIntent).toHaveBeenCalledWith({ type: "macosFinderIntegration", action: "startTest" });
+    rendered.unmount();
   });
 
   it("shows opt-in Explorer integration controls when the backend supports them", () => {

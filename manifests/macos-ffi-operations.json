@@ -32,6 +32,10 @@
       "type": "sync-status"
     },
     {
+      "name": "zmanager_macos_finder_integration",
+      "type": "async-json"
+    },
+    {
       "name": "zmanager_macos_system_file_icons",
       "type": "async-json"
     },

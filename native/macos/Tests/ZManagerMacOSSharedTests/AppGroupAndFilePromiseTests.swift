@@ -3,6 +3,75 @@ import Foundation
 import Testing
 @testable import ZManagerMacOSShared
 
+@Test func finderConnectionRecordsClickedProviderAndActualReceiverIndependently() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "zmanager-finder-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let test = FinderConnectionTest(directory: root)
+    let competingCopy = FinderConnectionTest(directory: root)
+    let supported = "/Applications/ZManager.app"
+    let duplicate = "/Applications/ZManager 2.app"
+    let now = Date()
+    let start = try test.start(defaultHandler: supported, now: now)
+    let token = start.token
+    #expect(start.created)
+    let reopened = try competingCopy.start(defaultHandler: duplicate, now: now)
+    #expect(reopened.token == token)
+    #expect(!reopened.created)
+    #expect(try competingCopy.claim(token: token, provider: duplicate, now: now))
+    #expect(try test.claim(token: token, provider: supported, now: now) == false)
+    #expect(try test.acknowledge(token: "unrelated", receiver: supported, now: now) == false)
+    #expect(try test.acknowledge(token: token, receiver: supported, now: now))
+    #expect(try competingCopy.acknowledge(token: token, receiver: duplicate, now: now) == false)
+    let outcome = try test.result(now: now)
+    let result = try #require(outcome)
+    #expect(result.state == "received")
+    #expect(result.defaultHandler == supported)
+    #expect(result.provider == duplicate)
+    #expect(result.receiver == supported)
+    #expect(!String(decoding: try JSONEncoder().encode(result), as: UTF8.self).contains(token))
+}
+
+@Test func finderConnectionExpiresWithoutSendingAnArchiveRequest() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "zmanager-finder-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let test = FinderConnectionTest(directory: root)
+    let now = Date()
+    let token = try test.start(defaultHandler: nil, now: now).token
+    let expired = now.addingTimeInterval(100)
+    #expect(try test.claim(token: token, provider: "/Applications/ZManager.app", now: expired) == false)
+    #expect(try test.acknowledge(token: token, receiver: "/Applications/ZManager.app", now: expired) == false)
+    #expect(try test.result(now: expired)?.state == "timeout")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: test.folder.path).isEmpty)
+}
+
+@Test func finderConnectionCanRestartAfterUnreadableSessionData() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "zmanager-finder-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let test = FinderConnectionTest(directory: root)
+    let first = try test.start(defaultHandler: nil).token
+    try Data("invalid session".utf8).write(to: root.appending(path: "session.json"))
+    let second = try test.start(defaultHandler: nil).token
+    #expect(second != first)
+    #expect(try test.pendingToken(in: test.folder) == second)
+}
+
+@Test func staleFinderMenuCannotClaimTheNextConnectionTest() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "zmanager-finder-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let test = FinderConnectionTest(directory: root)
+    let provider = "/Applications/ZManager.app"
+    let firstStart = Date()
+    let secondStart = firstStart.addingTimeInterval(100)
+    let first = try test.start(defaultHandler: provider, now: firstStart).token
+    #expect(try test.pendingToken(in: root, now: firstStart) == nil)
+    #expect(try test.pendingToken(in: test.folder, now: firstStart) == first)
+    let second = try test.start(defaultHandler: provider, now: secondStart).token
+    #expect(try test.claim(token: first, provider: provider, now: secondStart) == false)
+    #expect(try test.pendingToken(in: test.folder, now: secondStart) == second)
+    #expect(try test.claim(token: second, provider: provider, now: secondStart))
+    #expect(try test.pendingToken(in: test.folder, now: secondStart) == nil)
+}
+
 @Test func appGroupRequestIsAtomicConsumedOnceAndDeleted() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "zmanager-app-group-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }

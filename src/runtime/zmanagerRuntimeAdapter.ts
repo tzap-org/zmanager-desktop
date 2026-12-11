@@ -253,6 +253,8 @@ import {
 } from "../ui/react/appRuntime";
 import type { LocalSendIncomingTransferSnapshot } from "../app/controllers/localSendIncomingTransfer";
 import type { WindowsShellIntegrationStatus } from "../api/types";
+import { createFinderIntegrationController } from "../app/controllers/finderIntegrationController";
+import { macosFinderIntegration } from "../api/commands";
 import {
   uniqueQuickActionPaths,
   quickCreateDestination,
@@ -515,6 +517,11 @@ let displayContext = createDisplayContext(appPreferences.locale);
 let preferencesDialogDraft: AppPreferences | null = null;
 let windowsShellIntegrationStatus: WindowsShellIntegrationStatus | null = null;
 let windowsShellIntegrationError: string | null = null;
+const finderIntegrationController = createFinderIntegrationController({
+  invoke: macosFinderIntegration,
+  publish: publishReactSnapshot,
+  schedule: (callback, milliseconds) => { window.setTimeout(callback, milliseconds); },
+});
 let systemIconDataUrls = new Map<string, string | null>();
 let cachedSystemIconsSnapshot: Record<string, string | null> = {};
 
@@ -2205,6 +2212,7 @@ function createCurrentReactSnapshot(): ZManagerReactSnapshot {
       isLocalSendAvailable: isLocalSendAvailableFromContract(),
       windowsShellIntegration: windowsShellIntegrationStatus,
       windowsShellIntegrationError,
+      finderIntegration: finderIntegrationController.getSnapshot(),
     },
     dialog: reactDialogSnapshot,
   });
@@ -2375,6 +2383,9 @@ function handleReactDialogIntent(intent: ZManagerDialogIntent) {
       break;
     case "windowsShellIntegrationRefresh":
       void refreshWindowsShellIntegrationStatus();
+      break;
+    case "macosFinderIntegration":
+      void finderIntegrationController.run(intent.action);
       break;
     case "windowsShellIntegrationEnable":
       void changeWindowsShellIntegrationOwner(() => enableWindowsShellIntegration(intent.takeOver));
@@ -3785,6 +3796,9 @@ function refreshAboutDialogSnapshot() {
 function initializeMacOsSetup(): void {
   void listenCurrentWindowFocus(() => {
     void refreshSetupDialogSnapshot("recheck");
+    if (preferencesDialogDraft !== null && finderIntegrationController.getSnapshot().status !== null) {
+      void finderIntegrationController.run("status");
+    }
   }).catch((error) => {
     diagnostics.record({
       scope: "setup",

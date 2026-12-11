@@ -732,6 +732,7 @@ put(
   strings([
     ...shell.actions.map(({ displayKey, canonicalLabel }) => [displayKey, canonicalLabel]),
     ...finderNamedLocalizationEntries.map(({ key, english }) => [key, english]),
+    ["finder.testConnection", "Test ZManager Connection"],
   ]),
 );
 put(
@@ -742,6 +743,7 @@ put(
       canonicalLabelZhHans,
     ]),
     ...finderNamedLocalizationEntries.map(({ key, zhHans }) => [key, zhHans]),
+    ["finder.testConnection", "测试 ZManager 连接"],
   ]),
 );
 put(

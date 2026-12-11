@@ -240,6 +240,7 @@ fn main() {
             commands::project_contract,
             commands::shell_integration_setup,
             commands::open_shell_integration_settings,
+            commands::macos_finder_integration,
             commands::windows_shell_integration_status,
             commands::enable_windows_shell_integration,
             commands::disable_windows_shell_integration,

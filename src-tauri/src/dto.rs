@@ -956,6 +956,42 @@ pub struct ShellIntegrationSetupDto {
     pub steps: Vec<ShellIntegrationSetupStepDto>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FinderIntegrationAction {
+    Status,
+    Repair,
+    StartTest,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinderProviderDto {
+    pub app_path: String,
+    pub extension_path: String,
+    pub election: &'static str,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinderConnectionResultDto {
+    pub state: String,
+    pub default_handler: Option<String>,
+    pub provider: Option<String>,
+    pub receiver: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinderIntegrationDto {
+    pub this_copy: Option<String>,
+    pub default_handler: Option<String>,
+    pub handler_state: String,
+    pub providers: Option<Vec<FinderProviderDto>>,
+    pub repair: Option<&'static str>,
+    pub test: Option<FinderConnectionResultDto>,
+}
+
 /// Read-only view of the current user's classic Windows Explorer owner.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

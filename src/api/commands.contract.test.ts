@@ -18,6 +18,7 @@ const COMMAND_WRAPPERS = [
     args: { target: "finderSync" },
     call: () => api.openShellIntegrationSettings("finderSync"),
   },
+  { command: "macos_finder_integration", args: { action: "repair" }, call: () => api.macosFinderIntegration("repair") },
   { command: "windows_shell_integration_status", call: () => api.fetchWindowsShellIntegrationStatus() },
   {
     command: "enable_windows_shell_integration",

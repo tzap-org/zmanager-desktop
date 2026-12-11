@@ -7038,6 +7038,13 @@ pub fn open_shell_integration_settings(target: Option<crate::dto::ShellIntegrati
 }
 
 #[tauri::command]
+pub async fn macos_finder_integration(action: crate::dto::FinderIntegrationAction) -> Result<crate::dto::FinderIntegrationDto, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::platform::macos_finder_integration(action))
+        .await
+        .map_err(|_| "Finder integration operation did not complete".to_owned())?
+}
+
+#[tauri::command]
 pub fn windows_shell_integration_status() -> Result<crate::dto::WindowsShellIntegrationStatusDto, String> {
     crate::platform::windows_shell_integration_status()
 }

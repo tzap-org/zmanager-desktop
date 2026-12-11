@@ -149,6 +149,10 @@ for name, source_path, bundle, include_group in entries:
 PY
 main_entitlements="$signing_work/main.plist"
 finder_entitlements="$signing_work/finder.plist"
+if [[ ${ZMANAGER_MACOS_DISTRIBUTION:-direct} == app-store ]]; then
+  # Store submission rejects quarantine metadata inherited from build inputs.
+  /usr/bin/xattr -r -s -d com.apple.quarantine "$app"
+fi
 if [[ $identity != - ]]; then
   options=(--options runtime --generate-entitlement-der)
   if [[ $identity_label == Developer\ ID\ Application:* ]]; then

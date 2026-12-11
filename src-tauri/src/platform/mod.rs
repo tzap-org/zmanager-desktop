@@ -530,6 +530,18 @@ pub fn open_shell_integration_settings(target: Option<crate::dto::ShellIntegrati
     }
 }
 
+pub fn macos_finder_integration(action: crate::dto::FinderIntegrationAction) -> Result<crate::dto::FinderIntegrationDto, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::macos_finder_integration(action)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = action;
+        Err("Finder integration is only available on macOS".into())
+    }
+}
+
 pub fn windows_shell_integration_status() -> Result<crate::dto::WindowsShellIntegrationStatusDto, String> {
     windows_shell_integration::status()
 }

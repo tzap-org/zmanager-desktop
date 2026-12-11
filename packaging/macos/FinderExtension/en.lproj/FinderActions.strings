@@ -13,3 +13,4 @@
 "shellAction.extractHere" = "Extract Here";
 "shellAction.extractToFolder" = "Extract to Archive Folder";
 "shellAction.extractToFolderNamed" = "Extract to \"%@\"";
+"finder.testConnection" = "Test ZManager Connection";

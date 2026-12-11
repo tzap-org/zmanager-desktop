@@ -1037,3 +1037,23 @@ export type ShellIntegrationSetup = {
 };
 
 export type { WindowsShellIntegrationStatus } from "../app/windowsShellIntegration";
+
+export type FinderIntegrationAction = "status" | "repair" | "startTest";
+
+export type FinderIntegrationStatus = Readonly<{
+  thisCopy: string | null;
+  defaultHandler: string | null;
+  handlerState: "resolved" | "missing" | "unknown";
+  providers: readonly Readonly<{
+    appPath: string;
+    extensionPath: string;
+    election: "enabled" | "disabled" | "unknown";
+  }>[] | null;
+  repair: "repaired" | "multipleCopies" | "settingsOpened" | "openInstalledCopy" | "inventoryUnavailable" | "incomplete" | null;
+  test: Readonly<{
+    state: "pending" | "received" | "failed" | "timeout";
+    defaultHandler: string | null;
+    provider: string | null;
+    receiver: string | null;
+  }> | null;
+}>;

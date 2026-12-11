@@ -503,6 +503,12 @@ export async function fetchWindowsShellIntegrationStatus(): Promise<WindowsShell
   return invoke<WindowsShellIntegrationStatus>("windows_shell_integration_status");
 }
 
+export async function macosFinderIntegration(
+  action: import("./types").FinderIntegrationAction,
+): Promise<import("./types").FinderIntegrationStatus> {
+  return invoke("macos_finder_integration", { action });
+}
+
 export async function enableWindowsShellIntegration(takeOver: boolean): Promise<WindowsShellIntegrationStatus> {
   return invoke<WindowsShellIntegrationStatus>("enable_windows_shell_integration", { takeOver });
 }

@@ -10,6 +10,12 @@ unsafe extern "C" {
     pub fn zmanager_macos_host_is_running() -> i32;
     pub fn zmanager_macos_finder_sync_status() -> i32;
     pub fn zmanager_macos_open_finder_sync_settings() -> i32;
+    pub fn zmanager_macos_finder_integration(
+        bytes: *const u8,
+        length: usize,
+        callback: Option<extern "C" fn(*const u8, usize, *mut c_void)>,
+        context: *mut c_void,
+    ) -> i32;
     pub fn zmanager_macos_system_file_icons(
         bytes: *const u8,
         length: usize,

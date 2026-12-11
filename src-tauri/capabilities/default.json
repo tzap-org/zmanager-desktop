@@ -15,6 +15,7 @@
     "allow-project-contract",
     "allow-shell-integration-setup",
     "allow-open-shell-integration-settings",
+    "allow-macos-finder-integration",
     "allow-windows-shell-integration-status",
     "allow-enable-windows-shell-integration",
     "allow-disable-windows-shell-integration",

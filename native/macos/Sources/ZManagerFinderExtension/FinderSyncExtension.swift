@@ -52,6 +52,20 @@ public final class ZManagerFinderSync: FIFinderSync {
     }
 
     public override func menu(for menuKind: FIMenuKind) -> NSMenu? {
+        if menuKind == .contextualMenuForContainer,
+           let target = FIFinderSyncController.default().targetedURL(),
+           let test = try? FinderConnectionTest.applicationGroup(),
+           let token = try? test.pendingToken(in: target) {
+            let menu = NSMenu(title: "")
+            let item = NSMenuItem(
+                title: NSLocalizedString("finder.testConnection", tableName: "FinderActions", bundle: .main, value: "Test ZManager Connection", comment: ""),
+                action: #selector(testConnection(_:)), keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = token
+            menu.addItem(item)
+            return menu
+        }
         ExtensionLogger.shared.record("menuEvaluationStarted", fields: [
             "menuKind": menuKind == .contextualMenuForContainer ? "container" : "selection",
         ])
@@ -119,6 +133,18 @@ public final class ZManagerFinderSync: FIFinderSync {
         containerItem.submenu = submenu
         menu.addItem(containerItem)
         return menu
+    }
+
+    @objc private func testConnection(_ sender: NSMenuItem) {
+        let provider = Bundle.main.bundleURL.deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().resolvingSymlinksInPath()
+        guard provider.pathExtension == "app",
+              let token = sender.representedObject as? String,
+              let test = try? FinderConnectionTest.applicationGroup(),
+              let callback = URL(string: "zmanager://shell-request/\(token)"),
+              (try? test.claim(token: token, provider: provider.path)) == true
+        else { return }
+        if !NSWorkspace.shared.open(callback) { try? test.fail(token: token) }
     }
 
     @objc private func runAction(_ sender: NSMenuItem) {

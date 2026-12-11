@@ -12,6 +12,7 @@ fn main() {
         "project_contract",
         "shell_integration_setup",
         "open_shell_integration_settings",
+        "macos_finder_integration",
         "windows_shell_integration_status",
         "enable_windows_shell_integration",
         "disable_windows_shell_integration",

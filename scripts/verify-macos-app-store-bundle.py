@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check sandbox entitlements and optional profiles in an App Store app bundle."""
+"""Check quarantine metadata, sandbox entitlements, and App Store profiles."""
 
 from __future__ import annotations
 
@@ -82,6 +82,18 @@ def main() -> None:
     require_profiles = len(sys.argv) == 4 and sys.argv[3] == "--require-profiles"
     if len(sys.argv) == 4 and not require_profiles:
         fail(f"Unknown option: {sys.argv[3]}")
+
+    attributes = subprocess.run(
+        ["/usr/bin/xattr", "-r", "-s", str(app)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if attributes.returncode != 0:
+        fail(f"Unable to inspect App Store bundle attributes: {attributes.stderr.strip()}")
+    for attribute in attributes.stdout.splitlines():
+        if attribute == "com.apple.quarantine" or attribute.endswith(": com.apple.quarantine"):
+            fail(f"App Store bundle contains quarantine metadata: {attribute}")
 
     signing = subprocess.run(
         ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)],

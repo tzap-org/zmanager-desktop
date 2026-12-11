@@ -44,13 +44,14 @@ import { useZManagerActions, useZManagerSnapshot } from "../AppProviders";
 import { translatorForSnapshot } from "../shell/shellHelpers";
 import { CompressionLevelSelect } from "../create/CompressionLevelSelect";
 import { DesktopDialog } from "../dialogs/DesktopDialog";
+import { MacOSFinderPage } from "./MacOSFinderPage";
 import {
   fieldValidationProps,
   FieldMessage,
 } from "../../components/ui/field-message";
 
 type PreferencePage =
-  "folders" | "archive" | "columns" | "extraction" | "interface" | "lanSharing" | "safety" | "advanced" | "windowsShell";
+  "folders" | "archive" | "columns" | "extraction" | "interface" | "lanSharing" | "safety" | "advanced" | "windowsShell" | "macosFinder";
 type CreateFormat = AppPreferences["defaultArchiveFormat"];
 
 const FORMAT_LABELS: Record<CreateFormat, string> = {
@@ -72,6 +73,7 @@ const PAGE_ICONS: Record<PreferencePage, typeof FolderOpen> = {
   safety: ShieldCheck,
   advanced: Sparkles, // reusing Sparkles or maybe Settings if imported, but let's use Sparkles for now
   windowsShell: FolderOpen,
+  macosFinder: FolderOpen,
 };
 
 const PREFERENCE_PAGE_CLASS = [
@@ -107,6 +109,7 @@ const PAGES: readonly Readonly<{
   { id: "safety", labelKey: "preferences.safety.title" },
   { id: "advanced", labelKey: "preferences.advanced.title" },
   { id: "windowsShell", labelKey: "preferences.windowsShell.title" },
+  { id: "macosFinder", labelKey: "preferences.macosFinder.title" },
 ];
 
 export function PreferencesDialog() {
@@ -139,14 +142,11 @@ export function PreferencesDialog() {
   const visiblePages = PAGES.filter(
     (page) => page.id === "windowsShell"
       ? shellIntegrationAvailable
-      : page.id !== "lanSharing" || snapshot.runtime.isLocalSendAvailable,
+      : page.id === "macosFinder"
+        ? snapshot.runtime.isDesktop && snapshot.runtime.isMacOs
+        : page.id !== "lanSharing" || snapshot.runtime.isLocalSendAvailable,
   );
-  const effectiveActivePage =
-    activePage === "lanSharing" && !snapshot.runtime.isLocalSendAvailable
-      ? "folders"
-      : activePage === "windowsShell" && !shellIntegrationAvailable
-        ? "folders"
-        : activePage;
+  const effectiveActivePage = visiblePages.some((page) => page.id === activePage) ? activePage : "folders";
 
   return (
     <DesktopDialog
@@ -241,6 +241,7 @@ export function PreferencesDialog() {
               <SafetyPage draft={draft} active={activePage === "safety"} />
               <AdvancedPage draft={draft} active={activePage === "advanced"} />
               {shellIntegrationAvailable ? <WindowsShellIntegrationPage active={effectiveActivePage === "windowsShell"} /> : null}
+              {effectiveActivePage === "macosFinder" ? <MacOSFinderPage /> : null}
               <p
                 id="preferences-status"
                 className={`mt-6 rounded-xl border px-4 py-3 text-xs ${customOutputMissing ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-400"}`}

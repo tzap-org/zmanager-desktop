@@ -62,6 +62,7 @@ import type { DefaultHandlerSnapshot } from "../../app/controllers/defaultHandle
 import type { LocalSendIncomingTransferSnapshot } from "../../app/controllers/localSendIncomingTransfer";
 import type { LocalSendDeviceInfoDto, ShareRegistrySnapshot } from "../../app/controllers/shareQueueController";
 import type { WindowsShellIntegrationStatus } from "../../app/windowsShellIntegration";
+import type { FinderIntegrationSnapshot } from "../../app/controllers/finderIntegrationController";
 
 export type {
   ZManagerDialogAction,
@@ -88,6 +89,7 @@ export type ZManagerRuntimeSnapshot = Readonly<{
   isLocalSendAvailable: boolean;
   windowsShellIntegration: WindowsShellIntegrationStatus | null;
   windowsShellIntegrationError: string | null;
+  finderIntegration?: FinderIntegrationSnapshot;
 }>;
 
 export type ZManagerArchiveNavigationCrumb = Readonly<{
@@ -357,6 +359,7 @@ export type ZManagerDialogIntent =
     }>
   | Readonly<{ type: "defaultHandlersRefresh" }>
   | Readonly<{ type: "windowsShellIntegrationRefresh" }>
+  | Readonly<{ type: "macosFinderIntegration"; action: import("../../api/types").FinderIntegrationAction }>
   | Readonly<{ type: "windowsShellIntegrationEnable"; takeOver: boolean }>
   | Readonly<{ type: "windowsShellIntegrationDisable"; restorePrevious: boolean }>
   | Readonly<{ type: "defaultHandlersSet" }>
@@ -557,6 +560,7 @@ export function createZManagerReactSnapshot(
         ? { ...input.runtime.windowsShellIntegration }
         : null,
       windowsShellIntegrationError: input.runtime?.windowsShellIntegrationError ?? null,
+      finderIntegration: input.runtime?.finderIntegration,
     },
     dialog: cloneDialogSnapshot(input.dialog ?? { kind: "none" }),
   });

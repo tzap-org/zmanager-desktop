@@ -139,6 +139,18 @@ test("App Store CI can build a TestFlight package for staging", () => {
   assert.ok(workflow.indexOf("Configure TZAP environment") < workflow.indexOf("Build signed App Store package"));
 });
 
+test("App Store packaging strips quarantine before signing and checks it before creating the package", () => {
+  const prepare = readFileSync(resolve(root, "scripts/prepare-macos-self-contained-app.sh"), "utf8");
+  const build = readFileSync(resolve(root, "scripts/build-macos.sh"), "utf8");
+  const cleanup = prepare.indexOf('/usr/bin/xattr -r -s -d com.apple.quarantine "$app"');
+  const verify = build.indexOf("scripts/verify-macos-app-store-bundle.py");
+  const packageApp = build.indexOf("productbuild --sign");
+
+  assert.ok(cleanup >= 0);
+  assert.ok(cleanup < prepare.indexOf('codesign --force'));
+  assert.ok(verify >= 0 && verify < packageApp);
+});
+
 test("release packaging scripts verify Rust in the release profile and stage Linux test inputs", () => {
   assert.match(readFileSync(resolve(root, "scripts/build-macos.sh"), "utf8"), /cargo test --release\)/);
   const linuxVerification = readFileSync(resolve(root, "scripts/verify-linux-build.sh"), "utf8");
@@ -265,8 +277,9 @@ test("macOS packaging prepares only the staged release bundle", () => {
   assert.doesNotMatch(build, /prepare-macos-self-contained-app\.sh "\$application"/);
 });
 
-test("macOS source contains no production registration commands", () => {
+test("macOS startup leaves registration alone and Finder repair only registers the canonical copy", () => {
   const macos = readFileSync(resolve(root, "src-tauri/src/platform/macos.rs"), "utf8");
+  const repair = readFileSync(resolve(root, "src-tauri/src/platform/macos_finder.rs"), "utf8");
   const profileRefresh = readFileSync(resolve(root, "scripts/refresh-macos-development-profiles.sh"), "utf8");
   const helper = resolve(root, "scripts/macos-register-bundle.sh");
   const executableSource = macos
@@ -275,6 +288,8 @@ test("macOS source contains no production registration commands", () => {
     .join("\n");
 
   assert.doesNotMatch(executableSource, /\.args\(\[\s*["']-(?:a|r|f|u)["']/);
+  assert.match(repair, /Command::new\(LSREGISTER\)\.arg\("-f"\)\.arg\(INSTALLED_APP\)/);
+  assert.doesNotMatch(repair, /Command::new\(LSREGISTER\)\.arg\("-(?:u|kill|reset)"\)/);
   assert.doesNotMatch(profileRefresh, /lsregister|pluginkit/);
   assert.throws(() => readFileSync(helper, "utf8"), /ENOENT/);
 });
