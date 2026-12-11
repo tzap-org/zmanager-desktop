@@ -108,6 +108,17 @@ test("macOS application bundles claim both native URL schemes", () => {
   assert.match(releaseGate, /CFBundleURLSchemes.*\["zmanager", "tzap"\]/s);
 });
 
+test("App Store packages install ZManager.app and keep a versioned artifact filename", () => {
+  const build = readFileSync(resolve(root, "scripts/build-macos.sh"), "utf8");
+
+  assert.match(build, /app_store_staged_app="\$stage_dir\/app-store\/ZManager\.app"/);
+  assert.match(build, /if \[\[ \$distribution_kind == app-store \]\]; then\s+(?:#[^\n]*\n\s+)?staged_app="\$app_store_staged_app"\s+fi/);
+  assert.match(build, /artifact_base="\$\{artifact_product\}-\$\{version\}-macos-\$\{architecture\}"/);
+  assert.match(build, /pkg_artifact="\$stage_dir\/\$artifact_base\.pkg"/);
+  assert.match(build, /--component "\$staged_app" \/Applications "\$pkg_artifact"/);
+  assert.match(build, /ditto "\$staged_app" "\$image_root\/ZManager\.app"/);
+});
+
 test("App Store signing embeds matching application identifiers in every provisioned bundle", () => {
   const prepare = readFileSync(resolve(root, "scripts/prepare-macos-self-contained-app.sh"), "utf8");
   const verify = readFileSync(resolve(root, "scripts/verify-macos-app-store-bundle.py"), "utf8");
@@ -118,6 +129,14 @@ test("App Store signing embeds matching application identifiers in every provisi
   assert.match(verify, /Code signature application identifier does not match/);
   assert.match(verify, /Code signature team entitlement does not match/);
   assert.match(workflow, /Cannot be used with TestFlight/);
+});
+
+test("App Store CI can build a TestFlight package for staging", () => {
+  const workflow = readFileSync(resolve(root, ".github/workflows/macos-app-store.yml"), "utf8");
+  assert.match(workflow, /tzap_environment:\s+description:[^\n]+\s+required: true\s+type: choice\s+options:\s+- staging\s+- prod/);
+  assert.match(workflow, /ZMANAGER_TZAP_BUILD_ENV: \$\{\{ inputs\.tzap_environment \|\| 'prod' \}\}/);
+  assert.match(workflow, /staging\)\s+echo "ZMANAGER_TZAP_SERVER_BASE_URL=https:\/\/staging\.tzap\.org" >> "\$GITHUB_ENV"/);
+  assert.ok(workflow.indexOf("Configure TZAP environment") < workflow.indexOf("Build signed App Store package"));
 });
 
 test("release packaging scripts verify Rust in the release profile and stage Linux test inputs", () => {
@@ -191,6 +210,11 @@ test("macOS installation registers exactly one extension provider", () => {
   // second registered bundle carrying the extensions is what produces duplicate
   // Finder context-menu entries.
   assert.match(build, /unregister_launch_services_path "\$stale_bundle"/);
+  const cleanupPasses = [...build.matchAll(/for stale_bundle in ([\s\S]*?); do/g)];
+  assert.equal(cleanupPasses.length, 2);
+  for (const [, candidates] of cleanupPasses) {
+    assert.ok(candidates.includes('"$app_store_staged_app"'));
+  }
   assert.match(build, /rm -rf "\$application"[\s\S]*?unregister_launch_services_path "\$application"/);
   assert.match(build, /"\$lsregister" -f "\$destination"/);
 

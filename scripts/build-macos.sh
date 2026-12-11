@@ -451,8 +451,13 @@ if [[ "$build_profile" == online ]]; then
 fi
 artifact_base="${artifact_product}-${version}-macos-${architecture}"
 stage_dir="${ZMANAGER_MACOS_STAGE_DIR:-/tmp/zmanager-desktop-macos-${build_profile}}"
-install -d -m 0755 "$stage_dir"
+app_store_staged_app="$stage_dir/app-store/ZManager.app"
 staged_app="$stage_dir/$artifact_base.app"
+if [[ $distribution_kind == app-store ]]; then
+  # productbuild uses the component's basename for fresh installations.
+  staged_app="$app_store_staged_app"
+fi
+install -d -m 0755 "${staged_app%/*}"
 zip_artifact="$stage_dir/$artifact_base.zip"
 dmg_artifact="$stage_dir/$artifact_base.dmg"
 rm -rf "$staged_app"
@@ -653,6 +658,7 @@ if ((install_application)); then
   for stale_bundle in \
     "$application" \
     "$staged_app" \
+    "$app_store_staged_app" \
     "$stage_dir"/ZManager-*-"$architecture".app; do
     [[ -d "$stale_bundle" ]] || continue
     [[ $(cd "$stale_bundle" && pwd -P) != "$installed_physical_path" ]] || continue
@@ -690,6 +696,7 @@ if ((install_application)); then
   for stale_bundle in \
     "$application" \
     "$staged_app" \
+    "$app_store_staged_app" \
     "$stage_dir"/ZManager-*-"$architecture".app; do
     [[ -d "$stale_bundle" ]] || continue
     [[ $(cd "$stale_bundle" && pwd -P) != "$installed_physical_path" ]] || continue

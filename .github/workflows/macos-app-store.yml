@@ -13,6 +13,14 @@ on:
         required: false
         type: boolean
         default: false
+      tzap_environment:
+        description: "TZAP service environment for the signed build"
+        required: true
+        type: choice
+        options:
+          - staging
+          - prod
+        default: prod
 
 permissions:
   contents: read
@@ -56,7 +64,7 @@ jobs:
       ZMANAGER_APP_STORE_VERSION: ${{ inputs.app_version }}
       ZMANAGER_APP_STORE_APPLE_ID: "6843646075"
       ZMANAGER_APP_STORE_BUNDLE_ID: org.tzap-org.zmanager
-      ZMANAGER_TZAP_BUILD_ENV: prod
+      ZMANAGER_TZAP_BUILD_ENV: ${{ inputs.tzap_environment || 'prod' }}
     steps:
       - name: Validate App Store version
         run: |
@@ -64,6 +72,22 @@ jobs:
             echo "App Store version must have three numeric components, such as 1.2.11." >&2
             exit 2
           }
+
+      - name: Configure TZAP environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$ZMANAGER_TZAP_BUILD_ENV" in
+            staging)
+              echo "ZMANAGER_TZAP_SERVER_BASE_URL=https://staging.tzap.org" >> "$GITHUB_ENV"
+              ;;
+            prod)
+              ;;
+            *)
+              echo "Unsupported TZAP environment: $ZMANAGER_TZAP_BUILD_ENV" >&2
+              exit 2
+              ;;
+          esac
 
       - name: Checkout
         uses: actions/checkout@v6
