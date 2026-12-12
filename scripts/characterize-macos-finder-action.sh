@@ -21,12 +21,12 @@ request_directory="$user_home/Library/Group Containers/$app_group_id/ShellAction
 app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info_plist")"
 app_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info_plist")"
 plugin_lines="$(pluginkit -m -A -D -i "$bundle_id" 2>/dev/null || true)"
-plugin_count="$(printf '%s\n' "$plugin_lines" | rg -c "$bundle_id" || true)"
-enabled_count="$(printf '%s\n' "$plugin_lines" | rg -c "^[[:space:]]*\\+[[:space:]]+$bundle_id" || true)"
+plugin_count="$(printf '%s\n' "$plugin_lines" | grep -c "$bundle_id" || true)"
+enabled_count="$(printf '%s\n' "$plugin_lines" | grep -Ec "^[[:space:]]*\\+[[:space:]]+$bundle_id" || true)"
 app_entitlements="$(codesign -d --entitlements :- "$app_path" 2>/dev/null || true)"
 extension_entitlements="$(codesign -d --entitlements :- "$extension_path" 2>/dev/null || true)"
-app_group_in_app="$(printf '%s\n' "$app_entitlements" | rg -c "$app_group_id" || true)"
-app_group_in_extension="$(printf '%s\n' "$extension_entitlements" | rg -c "$app_group_id" || true)"
+app_group_in_app="$(printf '%s\n' "$app_entitlements" | grep -c "$app_group_id" || true)"
+app_group_in_extension="$(printf '%s\n' "$extension_entitlements" | grep -c "$app_group_id" || true)"
 
 request_count=0
 if [[ -d "$request_directory" ]]; then
@@ -35,7 +35,7 @@ fi
 
 rejection_count="$(/usr/bin/log show --last "$lookback" --style compact \
   --predicate "process == \"containermanagerd\" AND eventMessage CONTAINS \"$bundle_id\" AND eventMessage CONTAINS \"REJECTED\"" \
-  2>/dev/null | rg -c 'REJECTED' || true)"
+  2>/dev/null | grep -c 'REJECTED' || true)"
 
 printf 'schema_version=1\n'
 printf 'app_version=%s\n' "$app_version"

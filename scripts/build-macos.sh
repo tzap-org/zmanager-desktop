@@ -37,7 +37,7 @@ keychain profile to sign, notarize, staple, and Gatekeeper-check the same output
 
 macOS prerequisites:
   xcode-select --install
-  brew install cmake node lz4 xz
+  brew install cmake node
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 Options:
@@ -313,7 +313,9 @@ source_cargo_env
 
 if ((install_deps)); then
   ensure_homebrew
-  brew install cmake lz4 xz
+  if ! command -v cmake >/dev/null 2>&1; then
+    brew install cmake
+  fi
   if node_install_required; then
     brew install node
   fi

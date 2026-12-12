@@ -20,7 +20,7 @@ if ! dispatch_output=$(/usr/bin/open "tzap://auth/callback?state=macos-installed
   echo "LaunchServices rejected the tzap callback URL." >&2
   exit 1
 fi
-if printf '%s' "$dispatch_output" | rg -qi 'No application knows how to open URL|application not found|unable to find application'; then
+if printf '%s' "$dispatch_output" | grep -Eqi 'No application knows how to open URL|application not found|unable to find application'; then
   echo "No LaunchServices handler is registered for the tzap callback URL." >&2
   exit 1
 fi

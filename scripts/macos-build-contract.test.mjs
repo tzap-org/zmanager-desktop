@@ -43,6 +43,32 @@ test("macOS package CI syncs UniFFI Swift sources before Cargo validation", () =
   assert.ok(sync < cargo, "package CI sync must precede Cargo validation");
 });
 
+test("macOS CI avoids Homebrew source builds for tools already on the runner", () => {
+  for (const workflowName of ["package.yml", "release.yml"]) {
+    const workflow = readFileSync(resolve(root, ".github/workflows", workflowName), "utf8");
+    const brewInstallLines = workflow.split("\n").filter((line) => line.includes("brew install"));
+
+    assert.equal(brewInstallLines.length, 0, `${workflowName} should use the macOS runner's preinstalled build tools`);
+  }
+
+  const appStoreWorkflow = readFileSync(resolve(root, ".github/workflows/macos-app-store.yml"), "utf8");
+  const appStoreBrewInstallLines = appStoreWorkflow.split("\n").filter((line) => line.includes("brew install"));
+  assert.deepEqual(appStoreBrewInstallLines.map((line) => line.trim()), ["brew install openssl@3"]);
+
+  for (const scriptName of [
+    "characterize-macos-finder-action.sh",
+    "run-macos-comprehensive-e2e.sh",
+    "test-macos-installed-protocol.sh",
+  ]) {
+    const script = readFileSync(resolve(root, "scripts", scriptName), "utf8");
+    assert.doesNotMatch(script, /\brg\s+-/, `${scriptName} should use macOS's system grep`);
+  }
+
+  const buildScript = readFileSync(resolve(root, "scripts/build-macos.sh"), "utf8");
+  assert.match(buildScript, /if ! command -v cmake .*\n\s+brew install cmake/s);
+  assert.doesNotMatch(buildScript, /brew install cmake lz4 xz/);
+});
+
 test("macOS release CI syncs UniFFI Swift sources before Cargo validation", () => {
   const workflow = readFileSync(resolve(root, ".github/workflows/release.yml"), "utf8");
   const sync = workflow.indexOf("scripts/sync-uniffi-swift-bindings.sh");

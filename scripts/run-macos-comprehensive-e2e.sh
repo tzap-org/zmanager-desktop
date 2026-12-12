@@ -71,7 +71,7 @@ run_case() {
     record "$name" pass "$artifact_dir/$name.log"
     return 0
   fi
-  if rg -qi 'Timed out while enabling automation mode' "$artifact_dir/$name.log"; then
+  if grep -Eqi 'Timed out while enabling automation mode' "$artifact_dir/$name.log"; then
     record "$name" blocked "Apple XCTest UI automation did not initialize; see $artifact_dir/$name.log and its xcresult result bundle"
     tail -n 40 "$artifact_dir/$name.log" >&2 || true
     return 2

@@ -113,7 +113,7 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          brew install cmake lz4 xz ripgrep openssl@3
+          brew install openssl@3
           rustup target add aarch64-apple-darwin
           npm ci
           scripts/sync-uniffi-swift-bindings.sh

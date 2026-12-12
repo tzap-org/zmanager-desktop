@@ -84,7 +84,6 @@ jobs:
 
       - name: Install build and test dependencies
         run: |
-          brew install cmake lz4 xz ripgrep
           rustup target add "${{ matrix.arch == 'arm64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}"
           npm ci
           npx playwright install --with-deps chromium
